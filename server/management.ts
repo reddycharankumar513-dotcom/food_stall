@@ -1,4 +1,5 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
+import { inTokenRange, menuCategory } from "../src/model.js";
 import type {
   Campaign,
   Catalog,
@@ -14,6 +15,7 @@ import {
   campaignPath,
   check,
   itemPath,
+  readCampaign,
   readConfig,
   setItem,
   signal,
@@ -33,7 +35,7 @@ function photo(t: Tx, value: string) {
 export async function catalog(db: Db, staff = false): Promise<Catalog> {
   const [config, c, food, addons, cats] = await Promise.all([
     readConfig(db),
-    db.get<Campaign>(campaignPath),
+    readCampaign(db),
     db.list<Item>("menu_items"),
     db.list<Item>("addons"),
     db.list<{ name: string; position: number }>("categories"),
@@ -49,7 +51,7 @@ export async function catalog(db: Db, staff = false): Promise<Catalog> {
   );
   const items = food
     .concat(addons)
-    .filter((i) => staff || i.enabled)
+    .filter((i) => menuCategory(i.category) && (staff || i.enabled))
     .sort((a, b) => a.position - b.position);
   const campaign = staff || c.published ? c : { ...c, winner: 0 };
   return {
@@ -57,7 +59,10 @@ export async function catalog(db: Db, staff = false): Promise<Catalog> {
     config,
     campaign,
     tokens,
-    categories: cats.sort((a, b) => a.position - b.position).map((i) => i.name),
+    categories: cats
+      .sort((a, b) => a.position - b.position)
+      .map((i) => i.name)
+      .filter(menuCategory),
     demo: db.demo,
   };
 }
@@ -178,7 +183,7 @@ export async function manage(
       detail =
         user.email + " " + user.role + (user.active ? " enabled" : " disabled");
     } else if (["campaign", "draw", "publish"].includes(action)) {
-      const c = await t.get<Campaign>(campaignPath);
+      const c = await readCampaign(t);
       check(c, "Campaign unavailable.");
       const tickets = await t.list<Token>("lucky_dip_tokens", [
         "campaign",
@@ -196,7 +201,7 @@ export async function manage(
         else {
           check(!c.winner, "Start a new campaign after publishing the result.");
           check(
-            !tickets.some((t) => t.number > changes.count),
+            tickets.every((t) => inTokenRange(changes, t.number)),
             "Cannot remove a held or allocated number.",
           );
         }

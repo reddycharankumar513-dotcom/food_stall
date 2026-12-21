@@ -13,6 +13,8 @@ import {
   methods,
   money,
   stages,
+  tokenNumbers,
+  inTokenRange,
   unit,
   when,
   type Basket,
@@ -84,9 +86,9 @@ export function Cart({
   const count = items.reduce((a, i) => a + cart[i.id], 0);
   const eligible =
     c.active && (!c.drawAt || now < c.drawAt) && total >= c.minimum;
-  const tokens = eligible ? selected : [];
+  const tokens = eligible ? selected.filter((n) => inTokenRange(c, n)) : [];
   const blocked = new Map(data.tokens.map((t) => [t.number, t.state]));
-  const numbers = Array.from({ length: c.count }, (_, i) => i + 1);
+  const numbers = tokenNumbers(c);
   function random() {
     const available = numbers.filter(
       (n) => !blocked.has(n) && !tokens.includes(n),
@@ -300,7 +302,11 @@ export function Cart({
                   <b>{i.name}</b>
                   <p>{money(unit(i) * cart[i.id])}</p>
                   {i.stock < cart[i.id] && (
-                    <small className="low">Only {i.stock} available</small>
+                    <small className="low">
+                      {i.stock
+                        ? "Reduce the quantity to continue."
+                        : "Sold out"}
+                    </small>
                   )}
                 </div>
                 <Qty
@@ -356,7 +362,9 @@ export function Cart({
                     <div className="row">
                       <small>
                         Choose up to {c.limit} ·{" "}
-                        {tokens.map((n) => "#" + n).join(", ")}
+                        {tokens.length
+                          ? tokens.map((n) => "#" + n).join(", ")
+                          : numbers[0] + "–" + numbers.at(-1)}
                       </small>
                       <button
                         className="secondary"

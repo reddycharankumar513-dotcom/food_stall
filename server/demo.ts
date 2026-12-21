@@ -5,6 +5,7 @@ import {
   type Item,
 } from "../src/model.js";
 import type { Db } from "./store.js";
+import { campaignPath, readCampaign } from "./orders.js";
 export async function seedDemo(db: Db) {
   const rows: [
     string,
@@ -15,6 +16,7 @@ export async function seedDemo(db: Db) {
     string,
     string,
     string,
+    boolean?,
   ][] = [
     [
       "Classic Parotta",
@@ -87,26 +89,6 @@ export async function seedDemo(db: Db) {
       "Combo",
     ],
     [
-      "Fresh Lime Soda",
-      40,
-      3,
-      true,
-      35,
-      "lime",
-      "Freshly squeezed lime, mint and sparkling water.",
-      "",
-    ],
-    [
-      "Filter Coffee",
-      30,
-      3,
-      true,
-      30,
-      "coffee",
-      "South Indian filter coffee with frothy milk.",
-      "",
-    ],
-    [
       "Extra Parotta",
       20,
       0,
@@ -115,10 +97,15 @@ export async function seedDemo(db: Db) {
       "parotta",
       "One extra flaky parotta.",
       "",
+      true,
     ],
   ];
   await db.tx(async (t) => {
-    if (await t.get("settings/store")) return;
+    if (await t.get("settings/store")) {
+      const current = await readCampaign(t);
+      if (current) t.put(campaignPath, current);
+      return;
+    }
     t.put("settings/store", {
       ...emptyConfig,
       open: true,
@@ -137,11 +124,21 @@ export async function seedDemo(db: Db) {
     );
     rows.forEach(
       (
-        [name, rupees, cat, veg, stock, photo, description, badge],
+        [
+          name,
+          rupees,
+          cat,
+          veg,
+          stock,
+          photo,
+          description,
+          badge,
+          addon = false,
+        ],
         position,
       ) => {
-        const id = "item" + position,
-          addon = position === 9;
+        // Keep the existing add-on ID so saved carts and receipts still match.
+        const id = addon ? "item9" : "item" + position;
         const item: Item = {
           name,
           price: rupees * 100,

@@ -13,7 +13,7 @@ import {
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
 import { matches } from "../server/razorpay.js";
-import type { Staff } from "../src/model.js";
+import { tokenNumbers, type Staff } from "../src/model.js";
 const admin: Staff = {
   email: "staff@example.test",
   role: "admin",
@@ -45,6 +45,64 @@ const setup = async () => {
   await seedDemo(db);
   return db;
 };
+test("Lucky Dip includes 1303 through 1400 and protects both held boundaries", async () => {
+  const db = await setup();
+  const { campaign } = await catalog(db);
+  assert.deepEqual(
+    tokenNumbers(campaign),
+    Array.from({ length: 98 }, (_, i) => 1303 + i),
+  );
+  for (const n of [1, 1302, 1401])
+    await assert.rejects(reserve(db, basket([n]), now), /unavailable/);
+  const held = await reserve(db, basket([1303, 1400]), now);
+  assert.deepEqual(held.tokens, [1303, 1400]);
+  for (const start of [1302, 1304])
+    await assert.rejects(
+      manage(
+        db,
+        admin,
+        "campaign",
+        { ...campaign, start, reset: false },
+        now,
+        async () => "",
+      ),
+      /held or allocated/,
+    );
+  await manage(
+    db,
+    admin,
+    "campaign",
+    { ...campaign, reset: false },
+    now,
+    async () => "",
+  );
+  assert.deepEqual(
+    (await catalog(db, true)).tokens.map((t) => t.number),
+    [1303, 1400],
+  );
+});
+test("previously saved drinks are excluded from ordering and staff menus", async () => {
+  const db = await setup();
+  const { items } = await catalog(db);
+  await db.tx(async (t) => {
+    t.put("categories/3", { name: "Drinks", position: 3 });
+    t.put("menu_items/item7", {
+      ...items[0],
+      id: "item7",
+      category: "Drinks",
+      name: "Fresh Lime Soda",
+    });
+  });
+  for (const staff of [true, false]) {
+    const data = await catalog(db, staff);
+    assert(!data.items.some((i) => i.category === "Drinks"));
+    assert(!data.categories.includes("Drinks"));
+  }
+  await assert.rejects(
+    reserve(db, { ...basket(), items: [{ id: "item7", qty: 1 }] }, now),
+    /no longer available/,
+  );
+});
 test("guest cash checkout has no token requirement and retries are idempotent", async () => {
   const db = await setup();
   const b = basket();
@@ -64,7 +122,7 @@ test("guest cash checkout has no token requirement and retries are idempotent", 
 test("atomic reservations reject competing claims and expired holds return stock", async () => {
   const db = await setup();
   const results = await Promise.allSettled(
-    Array.from({ length: 8 }, () => reserve(db, basket([2]), now)),
+    Array.from({ length: 8 }, () => reserve(db, basket([1304]), now)),
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
   assert.equal((await catalog(db)).items[0].stock, 47);
@@ -72,7 +130,7 @@ test("atomic reservations reject competing claims and expired holds return stock
   const data = await catalog(db);
   assert.equal(data.items[0].stock, 48);
   assert.equal(data.tokens.length, 0);
-  await reserve(db, basket([2]), now + 600002);
+  await reserve(db, basket([1304]), now + 600002);
 });
 test("only four orders of twelve can take forty-eight items", async () => {
   const db = await setup();
@@ -95,8 +153,8 @@ test("reject duplicate items, forged prices, promotions and invalid quantities",
     { total: 1 },
     { items: [...b.items, ...b.items] },
     { items: [{ id: "item0", qty: -1 }] },
-    { tokens: [2, 2] },
-    { tokens: [1, 2, 3] },
+    { tokens: [1304, 1304] },
+    { tokens: [1303, 1304, 1305] },
     { tokens: [51] },
     { items: [{ id: "item9", qty: 1 }], total: 2000 },
   ]) {
@@ -106,7 +164,7 @@ test("reject duplicate items, forged prices, promotions and invalid quantities",
 });
 test("proof stays under review, reference cannot be reused, kitchen cannot approve or obtain private details", async () => {
   const db = await setup();
-  const h = await reserve(db, basket([3, 4]), now);
+  const h = await reserve(db, basket([1305, 1306]), now);
   const form = {
     ...checkout(h.id),
     method: "upi",
@@ -129,7 +187,7 @@ test("proof stays under review, reference cannot be reused, kitchen cannot appro
     (await catalog(db)).tokens.filter((t) => t.state === "Allocated").length,
     2,
   );
-  await assert.rejects(() => reserve(db, basket([3]), now));
+  await assert.rejects(() => reserve(db, basket([1305]), now));
   const kitchen = await board(db, chef);
   for (const k of [
     "mobile",
@@ -160,8 +218,8 @@ test("QR pickup needs the right code and accepts only once", async () => {
 });
 test("cash expiry and explicit release restore inventory once; late UPI cannot steal tokens", async () => {
   const db = await setup();
-  const a = await reserve(db, basket([1]), now);
-  const b = await reserve(db, basket([2]), now);
+  const a = await reserve(db, basket([1303]), now);
+  const b = await reserve(db, basket([1304]), now);
   await place(db, checkout(a.id), now);
   const upi = await place(
     db,
@@ -173,7 +231,7 @@ test("cash expiry and explicit release restore inventory once; late UPI cannot s
   await expire(db, now + 1800001);
   await expire(db, now + 1800001);
   assert.equal((await catalog(db)).items[0].stock, 47);
-  await reserve(db, basket([2]), now + 1800002);
+  await reserve(db, basket([1304]), now + 1800002);
   const paid = await updateOrder(
     db,
     { id: upi.id, op: "approve" },
@@ -188,7 +246,7 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
   const h = await reserve(
     db,
     {
-      ...basket([2]),
+      ...basket([1304]),
       items: [
         { id: "item0", qty: 1 },
         { id: "item9", qty: 2 },
@@ -217,7 +275,7 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
 });
 test("winner must be eligible, cannot be redrawn, hidden until publication", async () => {
   const db = await setup();
-  const h = await reserve(db, basket([11]), now);
+  const h = await reserve(db, basket([1400]), now);
   const o = await place(db, checkout(h.id), now);
   const doAction = (a: string) => manage(db, admin, a, {}, now, async () => "");
   await assert.rejects(() => doAction("draw"));
@@ -226,7 +284,7 @@ test("winner must be eligible, cannot be redrawn, hidden until publication", asy
   assert.equal((await catalog(db)).campaign.winner, 0);
   await assert.rejects(() => doAction("draw"));
   await doAction("publish");
-  assert.equal((await catalog(db)).campaign.winner, 11);
+  assert.equal((await catalog(db)).campaign.winner, 1400);
 });
 test("gateway requires matching capture, order, INR, full amount and no refund", async () => {
   const db = await setup(),

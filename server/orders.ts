@@ -9,7 +9,12 @@ import type {
   Staff,
   Token,
 } from "../src/model.js";
-import { unit } from "../src/model.js";
+import {
+  emptyCampaign,
+  inTokenRange,
+  menuCategory,
+  unit,
+} from "../src/model.js";
 import type { Tx, Db, Read } from "./store.js";
 import * as v from "./validation.js";
 
@@ -31,6 +36,19 @@ export function check(
 export const itemPath = (id: string, addon: boolean) =>
   (addon ? "addons/" : "menu_items/") + id;
 export const campaignPath = "lucky_dip_campaigns/current";
+export async function readCampaign(t: Read) {
+  const c = await t.get<Campaign>(campaignPath);
+  if (!c || c.start != null) return c;
+  // Preserve any numbers already issued by an older, one-based campaign.
+  const issued = await t.list<Token>(
+    "lucky_dip_tokens",
+    ["campaign", "==", c.id],
+    1,
+  );
+  return issued.length || c.winner
+    ? { ...c, start: 1 }
+    : { ...c, start: emptyCampaign.start, count: emptyCampaign.count };
+}
 export const tokenPath = (id: string, n: number) =>
   "lucky_dip_tokens/" + id + "_" + n;
 type Ticket = Token & { campaign: string; owner: string };
@@ -119,10 +137,15 @@ export async function reserve(db: Db, input: unknown, now: number) {
         const item =
           (await t.get<Item>(itemPath(id, false))) ??
           (await t.get<Item>(itemPath(id, true)));
-        check(item?.enabled, "An item is no longer available.");
+        check(
+          item?.enabled && menuCategory(item.category),
+          "An item is no longer available.",
+        );
         check(
           item.stock >= qty,
-          "Only " + item.stock + " left for " + item.name,
+          item.stock
+            ? "Please reduce the quantity of " + item.name + "."
+            : item.name + " is sold out.",
         );
         setItem(t, { ...item, stock: item.stock - qty });
         return {
@@ -142,7 +165,7 @@ export async function reserve(db: Db, input: unknown, now: number) {
     check(total === b.total, "Prices changed. Please review your cart.");
     const expires = now + 600000;
     if (b.tokens.length) {
-      const c = await t.get<Campaign>(campaignPath);
+      const c = await readCampaign(t);
       check(
         c?.active &&
           c.id === b.campaign &&
@@ -159,7 +182,7 @@ export async function reserve(db: Db, input: unknown, now: number) {
       for (const number of b.tokens) {
         const path = tokenPath(c.id, number);
         check(
-          number <= c.count && !(await t.get(path)),
+          inTokenRange(c, number) && !(await t.get(path)),
           "Token " + number + " is unavailable. Choose another.",
         );
         t.put(path, {

@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   categories,
   expenseTypes,
+  tokenNumbers,
   money,
   unit,
   when,
@@ -269,7 +270,8 @@ function CampaignForm({
     save("campaign", {
       active: !!f.active,
       reset: !!c.published,
-      count: +f.count,
+      start: +f.start,
+      count: +f.end - +f.start + 1,
       minimum: rupees(f.minimum),
       limit: +f.limit,
       prize: f.prize,
@@ -285,11 +287,18 @@ function CampaignForm({
       </label>
       <div className="pair">
         <NumberInput
-          label="Token count (starts at 1)"
-          name="count"
-          amount={c.count}
+          label="First token number"
+          name="start"
+          amount={c.start}
           min={1}
-          max={1000}
+          max={999999}
+        />
+        <NumberInput
+          label="Last token number"
+          name="end"
+          amount={c.start + c.count - 1}
+          min={1}
+          max={999999}
         />
         <NumberInput
           label="Tokens per order"
@@ -346,7 +355,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
   const addon = page === "Add-ons";
   const c = data.campaign;
   const tickets = new Map(data.tokens.map((t) => [t.number, t]));
-  const numbers = Array.from({ length: c.count }, (_, i) => i + 1);
+  const numbers = tokenNumbers(c);
   const participants = data.orders.filter(
     (o) =>
       o.campaign === c.id &&

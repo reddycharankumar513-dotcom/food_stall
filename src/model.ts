@@ -17,7 +17,9 @@ export const stages = [
 export type Stage = (typeof stages)[number];
 export type Payment =
   "Pending" | "Under verification" | "Paid" | "Failed" | "Refunded";
-export const categories = ["Parottas", "Combos", "Sides", "Drinks"] as const;
+export const categories = ["Parottas", "Combos", "Sides"] as const;
+export const menuCategory = (name: string) =>
+  categories.some((c) => c === name);
 export type Item = {
   id: string;
   name: string;
@@ -51,6 +53,7 @@ export type Config = {
 export type Campaign = {
   id: string;
   active: boolean;
+  start: number;
   count: number;
   limit: number;
   minimum: number;
@@ -59,6 +62,11 @@ export type Campaign = {
   winner: number;
   published: boolean;
 };
+type TokenRange = Pick<Campaign, "start" | "count">;
+export const tokenNumbers = ({ start, count }: TokenRange) =>
+  Array.from({ length: count }, (_, i) => start + i);
+export const inTokenRange = ({ start, count }: TokenRange, n: number) =>
+  n >= start && n < start + count;
 export type Token = {
   number: number;
   state: "Available" | "Reserved" | "Allocated";
@@ -187,7 +195,8 @@ export const emptyConfig: Config = {
 export const emptyCampaign: Campaign = {
   id: "first",
   active: false,
-  count: 50,
+  start: 1303,
+  count: 98,
   limit: 2,
   minimum: 0,
   prize: "",

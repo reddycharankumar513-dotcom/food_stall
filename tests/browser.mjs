@@ -52,6 +52,11 @@ try {
   const store = await setup("/", 390);
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
+  await store.locator(".card").first().waitFor();
+  assert.doesNotMatch(
+    await store.locator("#menu").innerText(),
+    /Drinks|Filter Coffee|Fresh Lime Soda|\d+ available/i,
+  );
   await click(store, "Save Classic Parotta");
   await click(store, "Saved");
   assert.equal(await store.locator(".card").count(), 1);
@@ -91,7 +96,15 @@ try {
   await click(store, "Add Egg Parotta");
   await store.locator(".cart-toggle").click();
   await click(store, "Add Lucky Dip");
+  const numbers = Array.from({ length: 98 }, (_, i) => String(1303 + i));
+  assert.deepEqual(
+    await store.locator(".tokens button").allTextContents(),
+    numbers,
+  );
   await click(store, "Random");
+  assert(
+    numbers.includes(await store.locator(".tokens .Selected").innerText()),
+  );
   await click(store, "Checkout");
   await input(store, "name", "Test Guest");
   await input(store, "mobile", "9000000000");
@@ -107,6 +120,14 @@ try {
     .click();
   await store.getByText(/Lucky Dip · Allocated/).waitFor();
   console.log("Manual UPI and optional Lucky Dip passed");
+  await click(admin, "Lucky Dip");
+  await admin.locator(".tokens span").first().waitFor();
+  assert.deepEqual(
+    await admin.locator(".tokens span").allTextContents(),
+    numbers,
+  );
+  assert.equal(await admin.locator("input[name=start]").inputValue(), "1303");
+  assert.equal(await admin.locator("input[name=end]").inputValue(), "1400");
   await click(admin, "Food items");
   await click(admin, "+ Add item");
   await input(admin, "name", "Demo Special");

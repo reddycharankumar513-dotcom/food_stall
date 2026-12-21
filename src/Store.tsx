@@ -12,7 +12,6 @@ import {
   LayoutGrid,
   Layers,
   CookingPot,
-  GlassWater,
   Soup,
   Flame,
   Phone,
@@ -25,7 +24,13 @@ import { api, useLive, useSaved } from "./client";
 import { Brand, Modal, Qty, Switch, Notice } from "./ui";
 import { Cart, Track, type Recent } from "./checkout";
 
-const icons = [LayoutGrid, Layers, UtensilsCrossed, Soup, GlassWater, Heart];
+const icons: Record<string, typeof LayoutGrid> = {
+  "All Items": LayoutGrid,
+  Parottas: Layers,
+  Combos: UtensilsCrossed,
+  Sides: Soup,
+  Saved: Heart,
+};
 export function FoodLabel({ item }: { item: Item }) {
   return (
     <span
@@ -169,13 +174,11 @@ export default function Store() {
   const change = (id: string, n: number) =>
     setCart((prev) => ({ ...prev, [id]: n }));
   function menu() {
-    document
-      .getElementById("menu")
-      ?.scrollIntoView({
-        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "instant"
-          : "smooth",
-      });
+    document.getElementById("menu")?.scrollIntoView({
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
   }
   function track(row?: Recent) {
     setReceipt(row);
@@ -250,8 +253,8 @@ export default function Store() {
             </div>
           </div>
           <div className="categories">
-            {["All Items", ...data.categories, "Saved"].map((name, i) => {
-              const Icon = icons[i] || CookingPot;
+            {["All Items", ...data.categories, "Saved"].map((name) => {
+              const Icon = icons[name] || CookingPot;
               return (
                 <button
                   key={name}
@@ -320,11 +323,6 @@ export default function Store() {
                       <div>
                         <b className="price">{money(unit(item))}</b>{" "}
                         {item.discount > 0 && <del>{money(item.price)}</del>}
-                        <div
-                          className={"stock " + (item.stock < 10 ? "low" : "")}
-                        >
-                          {item.stock ? item.stock + " available" : "Sold out"}
-                        </div>
                       </div>
                       {item.stock && s.open ? (
                         <Qty

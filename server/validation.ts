@@ -85,15 +85,24 @@ export const config = z.object({
   online: bool,
   pickupRequired: bool,
 });
-export const campaign = z.object({
-  active: bool,
-  count: number.min(1).max(1000),
-  limit: number.min(1).max(10),
-  minimum: number,
-  prize: text,
-  drawAt: z.int().nonnegative().max(8640000000000000),
-  reset: bool,
-});
+export const campaign = z
+  .object({
+    active: bool,
+    start: number.min(1).max(999999),
+    count: z
+      .int()
+      .min(1, "Last token must be at least the first token.")
+      .max(1000, "Use up to 1,000 numbers per campaign."),
+    limit: number.min(1).max(10),
+    minimum: number,
+    prize: text,
+    drawAt: z.int().nonnegative().max(8640000000000000),
+    reset: bool,
+  })
+  .refine(
+    (c) => c.start + c.count - 1 <= 999999,
+    "Last token cannot exceed 999999.",
+  );
 export const expense = z.object({
   category: z.enum(expenseTypes),
   amount: number.min(1),

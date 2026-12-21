@@ -561,14 +561,6 @@ footer {
   font-size: 21px;
   letter-spacing: -0.5px;
 }
-.stock {
-  color: #3b7f42;
-  font-size: 12px;
-  font-weight: 650;
-}
-.stock.low {
-  color: var(--deep);
-}
 .add,
 .qty {
   min-width: 90px;
@@ -779,7 +771,7 @@ legend {
 }
 .tokens {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
   gap: 6px;
   max-height: 230px;
   overflow-y: auto;
@@ -1087,9 +1079,6 @@ legend {
   }
   .card .qty button {
     width: 42px;
-  }
-  .stock {
-    font-size: 11px;
   }
   del {
     font-size: 12px;
