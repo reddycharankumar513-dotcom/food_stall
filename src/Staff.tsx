@@ -17,7 +17,7 @@ const pages = [
   "Live orders",
   "Food items",
   "Add-ons",
-  "Lucky Dip",
+  "Tokens",
   "Inventory",
   "Payments",
   "Revenue",
@@ -111,7 +111,11 @@ function Dashboard({ kitchen }: { kitchen: boolean }) {
     );
   const kitchenOnly = data.me.role === "kitchen";
   const allowed =
-    data.me.role === "admin" ? pages : ["Live orders", "Payments"];
+    data.me.role === "admin"
+      ? data.campaign?.active || data.tokens?.length || data.winners?.length
+        ? [...pages, "Lucky Dip"]
+        : pages
+      : ["Live orders", "Payments"];
   const page =
     kitchen || kitchenOnly
       ? "Kitchen"

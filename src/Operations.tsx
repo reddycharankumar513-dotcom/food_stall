@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Printer, ScanLine, Volume2, VolumeX } from "lucide-react";
 import { Cart, Receipt } from "./checkout";
+import { TokenShop } from "./Tokens";
 import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
 import {
@@ -21,6 +22,7 @@ export function exportOrders(rows: Order[]) {
       "Date (IST)",
       "Name",
       "Mobile",
+      "Order type",
       "Items",
       "Total INR",
       "Method",
@@ -34,6 +36,7 @@ export function exportOrders(rows: Order[]) {
       new Date(o.created).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
       o.name,
       o.mobile,
+      o.kind === "tokens" ? "Tokens" : "Food",
       o.lines.map((l) => l.qty + " x " + l.name).join(", "),
       o.total / 100,
       o.method,
@@ -88,7 +91,13 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   }, [kitchen, sound, active]);
   const orders = (kitchen ? [...active].reverse() : data.orders).filter(
     (o) =>
-      (o.id + " " + (o.mobile || ""))
+      (
+        o.id +
+        " " +
+        (o.mobile || "") +
+        " " +
+        (o.kind === "tokens" ? o.tokens.join(" ") : "")
+      )
         .toLowerCase()
         .includes(search.toLowerCase().trim()) &&
       (!filter || o.stage === filter || o.payment === filter),
@@ -198,7 +207,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       <div className="toolbar">
         <input
           className="control"
-          placeholder={kitchen ? "Search order ID" : "Order ID or mobile"}
+          placeholder={
+            kitchen ? "Search order ID" : "Order ID, mobile or token"
+          }
           value={search}
           onChange={(e) => set(e.target.value)}
         />
@@ -237,6 +248,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             <button className="primary" onClick={() => open("new")}>
               + Walk-in order
             </button>
+            <button className="secondary" onClick={() => open("tokens")}>
+              Sell tokens
+            </button>
             <button className="secondary" onClick={() => exportOrders(orders)}>
               Export CSV
             </button>
@@ -264,7 +278,11 @@ export default function Operations({ data, page, refresh }: PanelProps) {
                 : when(o.created) + " · " + o.name + " · " + o.mobile}
               {o.walkIn && !kitchen && " · Walk-in"}
             </p>
-            <b>Pickup · {o.pickup || "As soon as ready"}</b>
+            <b>
+              {o.kind === "tokens"
+                ? "Tokens · " + o.tokens.map((n) => "#" + n).join(", ")
+                : "Pickup · " + (o.pickup || "As soon as ready")}
+            </b>
             <div>
               {o.lines.map((l) => (
                 <p key={l.id} className="order-line">
@@ -367,6 +385,17 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         <Modal title="Order receipt" close={close}>
           <Receipt order={selectedOrder} config={data.config} />
         </Modal>
+      )}
+      {modal === "tokens" && (
+        <TokenShop
+          data={data}
+          close={close}
+          refresh={refresh}
+          complete={(row) => {
+            pick(row.id);
+            open("receipt");
+          }}
+        />
       )}
       {modal === "new" && (
         <Modal title="Walk-in order" close={close}>

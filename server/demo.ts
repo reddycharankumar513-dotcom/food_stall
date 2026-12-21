@@ -2,10 +2,11 @@ import {
   categories,
   emptyCampaign,
   emptyConfig,
+  defaultTokenSales,
   type Item,
 } from "../src/model.js";
 import type { Db } from "./store.js";
-import { campaignPath, readCampaign } from "./orders.js";
+import { campaignPath, readCampaign, salesPath } from "./orders.js";
 export async function seedDemo(db: Db) {
   const rows: [
     string,
@@ -103,7 +104,17 @@ export async function seedDemo(db: Db) {
   await db.tx(async (t) => {
     if (await t.get("settings/store")) {
       const current = await readCampaign(t);
-      if (current) t.put(campaignPath, current);
+      if (!(await t.get(salesPath))) {
+        t.put(salesPath, defaultTokenSales);
+        // Retain previously issued free promotions and their original receipts.
+        if (
+          current &&
+          !current.winner &&
+          !(await t.list("lucky_dip_tokens", ["campaign", "==", current.id], 1))
+            .length
+        )
+          t.put(campaignPath, { ...current, active: false });
+      }
       return;
     }
     t.put("settings/store", {
@@ -114,11 +125,8 @@ export async function seedDemo(db: Db) {
       upi: true,
       upiId: "demo@invalid",
     });
-    t.put("lucky_dip_campaigns/current", {
-      ...emptyCampaign,
-      active: true,
-      prize: "Dinner for two",
-    });
+    t.put(campaignPath, emptyCampaign);
+    t.put(salesPath, defaultTokenSales);
     categories.forEach((name, position) =>
       t.put("categories/" + position, { name, position }),
     );

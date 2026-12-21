@@ -28,6 +28,8 @@ export default function Reports({ data, page }: PanelProps) {
     "Net profit": money(s.profit),
     "Total orders": s.orders,
     "Food sales": money(s.food),
+    "Token sales": money(s.tokenSales),
+    "Tokens sold": s.tokensSold,
     "Paid add-ons": money(s.extras),
     Refunds: money(s.refunds),
     Expenses: money(s.costs),
@@ -37,7 +39,7 @@ export default function Reports({ data, page }: PanelProps) {
     ["Pending (" + s.pendingCount + ")"]: money(s.pending),
     Completed: s.completed,
     "Average paid order": money(s.average),
-    "Lucky Dip orders": s.participation,
+    ...(s.participation ? { "Free promotion orders": s.participation } : {}),
     "Best seller": s.top[0]?.[0] || "—",
   });
   function download() {

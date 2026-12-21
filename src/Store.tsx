@@ -9,6 +9,7 @@ import {
   UtensilsCrossed,
   ShoppingBag,
   ReceiptText,
+  Ticket,
   LayoutGrid,
   Layers,
   CookingPot,
@@ -23,6 +24,7 @@ import { money, unit, type Item, type Catalog, type Basket } from "./model";
 import { api, useLive, useSaved } from "./client";
 import { Brand, Modal, Qty, Switch, Notice } from "./ui";
 import { Cart, Track, type Recent } from "./checkout";
+import { TokenShop } from "./Tokens";
 
 const icons: Record<string, typeof LayoutGrid> = {
   "All Items": LayoutGrid,
@@ -129,6 +131,7 @@ function Hero({
   );
 }
 export default function Store() {
+  const tokenPage = /^\/tokens\/?$/.test(location.pathname);
   const { data, error, refresh } = useLive<Catalog>("store", () =>
     api("catalog"),
   );
@@ -174,6 +177,10 @@ export default function Store() {
   const change = (id: string, n: number) =>
     setCart((prev) => ({ ...prev, [id]: n }));
   function menu() {
+    if (tokenPage) {
+      location.assign("/");
+      return;
+    }
     document.getElementById("menu")?.scrollIntoView({
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
@@ -195,9 +202,19 @@ export default function Store() {
         <div className="wrap flex items-center justify-between">
           <Brand logo={s.logo} />
           <nav>
-            <button className="current" onClick={menu}>
+            <button className={tokenPage ? "" : "current"} onClick={menu}>
               <UtensilsCrossed />
               Menu
+            </button>
+            <button
+              className={tokenPage ? "current" : ""}
+              onClick={() => {
+                if (!tokenPage) location.assign("/tokens");
+                else document.querySelector(".token-heading")?.scrollIntoView();
+              }}
+            >
+              <Ticket />
+              Tokens
             </button>
             <button onClick={() => track()}>
               <ReceiptText />
@@ -210,159 +227,174 @@ export default function Store() {
           </nav>
           <button className="primary cart-toggle" onClick={() => open("cart")}>
             <ShoppingBag size={19} />
-            Cart <span key={count}>{count}</span>
+            {tokenPage ? "Food cart" : "Cart"} <span key={count}>{count}</span>
           </button>
         </div>
       </header>
       <main className="wrap">
         <Notice error={error} />
         {s.announcement && <div className="announcement">{s.announcement}</div>}
-        <Hero config={s} go={menu} />
-        {data.campaign.published && (
-          <p className="announcement">
-            Lucky Dip winner · #{data.campaign.winner} · {data.campaign.prize}
-          </p>
-        )}
-        <section id="menu">
-          <div className="menu-head">
-            <h2>
-              Our Menu
-              <svg
-                viewBox="0 0 34 32"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M4 14L8 4M14 19L26 9M19 28L31 26" />
-              </svg>
-            </h2>
-            <div className="tools">
-              <label className="search">
-                <Search size={19} />
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(e) => find(e.target.value)}
-                  placeholder="Search menu..."
-                  aria-label="Search menu"
-                />
-              </label>
-              <Switch label="Veg only" value={veg} onChange={toggle} />
-            </div>
-          </div>
-          <div className="categories">
-            {["All Items", ...data.categories, "Saved"].map((name) => {
-              const Icon = icons[name] || CookingPot;
-              return (
-                <button
-                  key={name}
-                  aria-pressed={name === category}
-                  onClick={() => select(name)}
-                >
-                  <Icon
-                    size={17}
-                    fill={
-                      name === "Saved" && saved.length ? "currentColor" : "none"
-                    }
-                  />
-                  {name}
-                </button>
-              );
-            })}
-          </div>
-          <div className="food-grid">
-            {list.map((item, index) => {
-              const liked = saved.includes(item.id);
-              const qty = cart[item.id] || 0;
-              return (
-                <article key={item.id} className="card">
-                  <div className="photo">
-                    <img
-                      src={item.image || "/mark.svg"}
-                      loading={index < 4 ? "eager" : "lazy"}
-                      alt={item.name}
+        {tokenPage ? (
+          <TokenShop data={data} refresh={refresh} complete={track} />
+        ) : (
+          <>
+            <Hero config={s} go={menu} />
+            {data.campaign.published && (
+              <p className="announcement">
+                Lucky Dip winner · #{data.campaign.winner} ·{" "}
+                {data.campaign.prize}
+              </p>
+            )}
+            <section id="menu">
+              <div className="menu-head">
+                <h2>
+                  Our Menu
+                  <svg
+                    viewBox="0 0 34 32"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 14L8 4M14 19L26 9M19 28L31 26" />
+                  </svg>
+                </h2>
+                <div className="tools">
+                  <label className="search">
+                    <Search size={19} />
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={(e) => find(e.target.value)}
+                      placeholder="Search menu..."
+                      aria-label="Search menu"
                     />
-                    {item.badge && (
-                      <span
-                        className={
-                          "badge " + (item.category === "Combos" ? "combo" : "")
-                        }
-                      >
-                        {item.category === "Combos" ? (
-                          <Tag size={14} />
-                        ) : (
-                          <Flame size={14} fill="currentColor" />
-                        )}
-                        {item.badge}
-                      </span>
-                    )}
+                  </label>
+                  <Switch label="Veg only" value={veg} onChange={toggle} />
+                </div>
+              </div>
+              <div className="categories">
+                {["All Items", ...data.categories, "Saved"].map((name) => {
+                  const Icon = icons[name] || CookingPot;
+                  return (
                     <button
-                      className="save"
-                      aria-pressed={liked}
-                      aria-label={(liked ? "Unsave " : "Save ") + item.name}
-                      onClick={() =>
-                        setSaved(
-                          liked
-                            ? saved.filter((id) => id !== item.id)
-                            : [...saved, item.id],
-                        )
-                      }
+                      key={name}
+                      aria-pressed={name === category}
+                      onClick={() => select(name)}
                     >
-                      <Heart size={18} fill={liked ? "currentColor" : "none"} />
+                      <Icon
+                        size={17}
+                        fill={
+                          name === "Saved" && saved.length
+                            ? "currentColor"
+                            : "none"
+                        }
+                      />
+                      {name}
                     </button>
-                  </div>
-                  <div className="card-body">
-                    <h3>
-                      <FoodLabel item={item} />
-                      {item.name}
-                    </h3>
-                    <p>{item.description}</p>
-                    <div className="row">
-                      <div>
-                        <b className="price">{money(unit(item))}</b>{" "}
-                        {item.discount > 0 && <del>{money(item.price)}</del>}
-                      </div>
-                      {item.stock && s.open ? (
-                        <Qty
-                          count={qty}
-                          max={Math.min(item.stock, qty + s.maxQty - count)}
-                          name={item.name}
-                          change={(n) => change(item.id, n)}
+                  );
+                })}
+              </div>
+              <div className="food-grid">
+                {list.map((item, index) => {
+                  const liked = saved.includes(item.id);
+                  const qty = cart[item.id] || 0;
+                  return (
+                    <article key={item.id} className="card">
+                      <div className="photo">
+                        <img
+                          src={item.image || "/mark.svg"}
+                          loading={index < 4 ? "eager" : "lazy"}
+                          alt={item.name}
                         />
-                      ) : (
-                        <span className="muted">
-                          {s.open ? "Sold out" : "Paused"}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-          {!list.length && (
-            <div className="empty">
-              <ShoppingBasket />
-              <h3>
-                {category === "Saved" && !saved.length
-                  ? "Save dishes with the heart icon"
-                  : "No matching dishes"}
-              </h3>
-              <button
-                className="link"
-                onClick={() => {
-                  find("");
-                  toggle(false);
-                  select("All Items");
-                }}
-              >
-                Show all items
-              </button>
-            </div>
-          )}
-        </section>
+                        {item.badge && (
+                          <span
+                            className={
+                              "badge " +
+                              (item.category === "Combos" ? "combo" : "")
+                            }
+                          >
+                            {item.category === "Combos" ? (
+                              <Tag size={14} />
+                            ) : (
+                              <Flame size={14} fill="currentColor" />
+                            )}
+                            {item.badge}
+                          </span>
+                        )}
+                        <button
+                          className="save"
+                          aria-pressed={liked}
+                          aria-label={(liked ? "Unsave " : "Save ") + item.name}
+                          onClick={() =>
+                            setSaved(
+                              liked
+                                ? saved.filter((id) => id !== item.id)
+                                : [...saved, item.id],
+                            )
+                          }
+                        >
+                          <Heart
+                            size={18}
+                            fill={liked ? "currentColor" : "none"}
+                          />
+                        </button>
+                      </div>
+                      <div className="card-body">
+                        <h3>
+                          <FoodLabel item={item} />
+                          {item.name}
+                        </h3>
+                        <p>{item.description}</p>
+                        <div className="row">
+                          <div>
+                            <b className="price">{money(unit(item))}</b>{" "}
+                            {item.discount > 0 && (
+                              <del>{money(item.price)}</del>
+                            )}
+                          </div>
+                          {item.stock && s.open ? (
+                            <Qty
+                              count={qty}
+                              max={Math.min(item.stock, qty + s.maxQty - count)}
+                              name={item.name}
+                              change={(n) => change(item.id, n)}
+                            />
+                          ) : (
+                            <span className="muted">
+                              {s.open ? "Sold out" : "Paused"}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!list.length && (
+                <div className="empty">
+                  <ShoppingBasket />
+                  <h3>
+                    {category === "Saved" && !saved.length
+                      ? "Save dishes with the heart icon"
+                      : "No matching dishes"}
+                  </h3>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      find("");
+                      toggle(false);
+                      select("All Items");
+                    }}
+                  >
+                    Show all items
+                  </button>
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </main>
       <footer className="wrap">
         <Brand logo={s.logo} />
@@ -372,7 +404,7 @@ export default function Store() {
         </div>
         {data.demo && <small>Local demo</small>}
       </footer>
-      {count > 0 && (
+      {!tokenPage && count > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
           <ShoppingBag size={18} />
           {count} {count === 1 ? "item" : "items"} · {money(total)}

@@ -63,6 +63,14 @@ export type Campaign = {
   published: boolean;
 };
 type TokenRange = Pick<Campaign, "start" | "count">;
+export type TokenSales = TokenRange & { active: boolean; limit: number };
+export const tokenPrice = 5000; // Paise per numbered token
+export const defaultTokenSales: TokenSales = {
+  active: true,
+  start: 1303,
+  count: 98,
+  limit: 10,
+};
 export const tokenNumbers = ({ start, count }: TokenRange) =>
   Array.from({ length: count }, (_, i) => start + i);
 export const inTokenRange = ({ start, count }: TokenRange, n: number) =>
@@ -74,6 +82,8 @@ export type Token = {
   expires?: number;
 };
 export type Catalog = {
+  tokenSales: TokenSales;
+  numberedTokens: Token[];
   items: Item[];
   categories: string[];
   config: Config;
@@ -90,6 +100,7 @@ export type Line = {
 };
 export type Basket = Record<string, number>;
 export type Hold = {
+  kind?: "tokens";
   id: string;
   expires: number;
   total: number;
@@ -98,6 +109,7 @@ export type Hold = {
   campaign: string;
 };
 export type Order = {
+  kind?: "tokens";
   id: string;
   name: string;
   mobile: string;

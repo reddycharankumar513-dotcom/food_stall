@@ -20,9 +20,16 @@ export function summary(
   const income = { cash: 0, upi: 0, online: 0 };
   let food = 0,
     extras = 0;
+  let tokenSales = 0,
+    tokensSold = 0;
   const sold = new Map<string, number>();
   for (const order of paid) {
     income[order.method] += order.total;
+    if (order.kind === "tokens") {
+      tokenSales += order.total;
+      tokensSold += order.tokens.length;
+      continue;
+    }
     for (const l of order.lines) {
       if (l.addon) extras += l.qty * l.price;
       else food += l.qty * l.price;
@@ -41,6 +48,8 @@ export function summary(
     income,
     food,
     extras,
+    tokenSales,
+    tokensSold,
     pending: pending.reduce((n, o) => n + o.total, 0),
     pendingCount: pending.length,
     orders: placed.length,
@@ -48,7 +57,11 @@ export function summary(
     average: paid.length ? Math.round(verified / paid.length) : 0,
     top: [...sold].sort((a, b) => b[1] - a[1]),
     participation: paid.filter(
-      (o) => o.tokens.length && !o.tokensExpired && o.payment === "Paid",
+      (o) =>
+        o.kind !== "tokens" &&
+        o.tokens.length &&
+        !o.tokensExpired &&
+        o.payment === "Paid",
     ).length,
   };
 }

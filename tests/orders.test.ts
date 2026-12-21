@@ -13,7 +13,7 @@ import {
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
 import { matches } from "../server/razorpay.js";
-import { tokenNumbers, type Staff } from "../src/model.js";
+import { emptyCampaign, tokenNumbers, type Staff } from "../src/model.js";
 const admin: Staff = {
   email: "staff@example.test",
   role: "admin",
@@ -43,8 +43,147 @@ const checkout = (key: string) => ({
 const setup = async () => {
   const db = memory();
   await seedDemo(db);
+  // Exercise legacy free-promotion receipts independently of numbered sales.
+  await db.tx(async (t) =>
+    t.put("lucky_dip_campaigns/current", { ...emptyCampaign, active: true }),
+  );
   return db;
 };
+const purchase = (tokens: number[]) => ({
+  kind: "tokens",
+  key: randomUUID(),
+  tokens,
+  total: tokens.length * 5000,
+});
+test("numbered tokens cost ₹50 each and cannot mix with food or promotions", async () => {
+  const db = memory();
+  await seedDemo(db);
+  const data = await catalog(db);
+  assert(!data.campaign.active);
+  assert.deepEqual(
+    tokenNumbers(data.tokenSales),
+    Array.from({ length: 98 }, (_, i) => 1303 + i),
+  );
+  for (const invalid of [
+    purchase([]),
+    purchase([1302]),
+    purchase([1401]),
+    purchase([1303, 1303]),
+    { ...purchase([1303]), total: 0 },
+    { ...purchase([1303]), items: [{ id: "item0", qty: 1 }] },
+    { ...purchase([1303]), campaign: "first" },
+    basket([1303]),
+  ]) {
+    await assert.rejects(reserve(db, invalid, now));
+  }
+  const h = await reserve(db, purchase([1303, 1400]), now);
+  assert.equal(h.total, 10000);
+  assert.equal(h.lines[0].price, 5000);
+  assert.equal((await catalog(db)).items[0].stock, 48);
+  const o = await place(db, checkout(h.id), now);
+  assert.equal(summary([o], []).tokenSales, 0);
+  assert.equal(o.kind, "tokens");
+  const paid = await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
+  const s = summary([paid], []);
+  assert.equal(s.food, 0);
+  assert.equal(s.extras, 0);
+  assert.equal(s.tokenSales, 10000);
+  assert.equal(s.verified, 10000);
+  assert.equal(s.tokensSold, 2);
+  assert.equal(s.participation, 0);
+  assert.equal(paid.stage, "Ready for pickup");
+  assert.deepEqual((await board(db, chef)).orders, []);
+  assert.deepEqual((await catalog(db)).tokens, []);
+  assert.equal(
+    (await catalog(db)).numberedTokens.filter((t) => t.state === "Allocated")
+      .length,
+    2,
+  );
+  await assert.rejects(
+    manage(db, admin, "draw", {}, now, async () => ""),
+    /No allocated/,
+  );
+  await assert.rejects(reserve(db, purchase([1400]), now), /unavailable/);
+  await assert.rejects(
+    manage(
+      db,
+      admin,
+      "tokenSales",
+      { ...data.tokenSales, start: 1304 },
+      now,
+      async () => "",
+    ),
+    /reserved and sold/,
+  );
+  await assert.rejects(
+    updateOrder(db, { id: o.id, op: "collect", code: o.collection }, now, chef),
+  );
+  const collected = await updateOrder(
+    db,
+    { id: o.id, op: "collect", code: o.collection },
+    now,
+    admin,
+  );
+  assert.equal(collected.stage, "Completed");
+  await assert.rejects(
+    updateOrder(
+      db,
+      { id: o.id, op: "collect", code: o.collection },
+      now,
+      admin,
+    ),
+  );
+});
+test("numbered token holds expire, while submitted transfers remain reserved until reviewed", async () => {
+  const db = memory();
+  await seedDemo(db);
+  const t = await reserve(db, purchase([1303]), now);
+  await assert.rejects(reserve(db, purchase([1303]), now), /unavailable/);
+  await expire(db, now + 600001);
+  await assert.rejects(place(db, checkout(t.id), now + 600001));
+  const cash = await reserve(db, purchase([1303]), now + 600001);
+  await place(db, checkout(cash.id), now + 600001);
+  await expire(db, now + 2500000);
+  const fresh = await reserve(db, purchase([1303]), now + 2500000);
+  const o = await place(
+    db,
+    { ...checkout(fresh.id), method: "upi", reference: "UTR123456" },
+    now + 2500000,
+  );
+  await expire(db, now + 5000000);
+  await assert.rejects(
+    reserve(db, purchase([1303]), now + 5000000),
+    /unavailable/,
+  );
+  const paid = await updateOrder(
+    db,
+    { id: o.id, op: "approve" },
+    now + 5000000,
+    admin,
+  );
+  assert.equal(paid.tokensExpired, false);
+  const refunded = await updateOrder(
+    db,
+    { id: o.id, op: "refund" },
+    now + 5000001,
+    admin,
+  );
+  assert.equal(summary([refunded], []).net, 0);
+  assert.deepEqual((await catalog(db)).numberedTokens, []);
+  const afterRefund = await reserve(db, purchase([1303]), now + 5000002);
+  const rejected = await place(
+    db,
+    { ...checkout(afterRefund.id), method: "upi", reference: "UTR998877" },
+    now + 5000002,
+  );
+  await updateOrder(
+    db,
+    { id: rejected.id, op: "reject" },
+    now + 5000003,
+    admin,
+  );
+  assert.deepEqual((await catalog(db)).numberedTokens, []);
+});
 test("Lucky Dip includes 1303 through 1400 and protects both held boundaries", async () => {
   const db = await setup();
   const { campaign } = await catalog(db);

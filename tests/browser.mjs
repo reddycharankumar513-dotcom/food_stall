@@ -95,17 +95,32 @@ try {
   console.log("Cash checkout without tokens, kitchen and collection passed");
   await click(store, "Add Egg Parotta");
   await store.locator(".cart-toggle").click();
-  await click(store, "Add Lucky Dip");
+  assert.doesNotMatch(
+    await store.locator("dialog").innerText(),
+    /Lucky Dip|tokens/i,
+  );
+  await click(store, "Close");
+  await click(store, "Tokens");
+  await store.locator(".tokens button").first().waitFor();
+  assert.equal(new URL(store.url()).pathname, "/tokens");
   const numbers = Array.from({ length: 98 }, (_, i) => String(1303 + i));
   assert.deepEqual(
     await store.locator(".tokens button").allTextContents(),
     numbers,
   );
-  await click(store, "Random");
-  assert(
-    numbers.includes(await store.locator(".tokens .Selected").innerText()),
-  );
+  await click(store, "1303");
+  await click(store, "1400");
+  assert.equal(await store.locator(".token-sum strong").innerText(), "₹100");
   await click(store, "Checkout");
+  await store
+    .locator("dialog")
+    .getByText("₹100", { exact: true })
+    .first()
+    .waitFor();
+  assert.doesNotMatch(
+    await store.locator("dialog").innerText(),
+    /Egg Parotta|Kitchen note|Pickup time/,
+  );
   await input(store, "name", "Test Guest");
   await input(store, "mobile", "9000000000");
   await click(store, "UPI QR");
@@ -118,9 +133,18 @@ try {
     .filter({ hasText: id2 })
     .getByText("Verify & confirm")
     .click();
-  await store.getByText(/Lucky Dip · Allocated/).waitFor();
-  console.log("Manual UPI and optional Lucky Dip passed");
-  await click(admin, "Lucky Dip");
+  await store.getByText(/Tokens · Issued · #1303, #1400/).waitFor();
+  await click(store, "Close");
+  await store.locator(".cart-toggle").click();
+  await store.locator("dialog").getByText("Egg Parotta").waitFor();
+  assert.equal(
+    await kitchen.locator("article").filter({ hasText: id2 }).count(),
+    0,
+  );
+  console.log(
+    "Separate token order, UPI verification and food cart isolation passed",
+  );
+  await click(admin, "Tokens");
   await admin.locator(".tokens span").first().waitFor();
   assert.deepEqual(
     await admin.locator(".tokens span").allTextContents(),
@@ -164,7 +188,7 @@ try {
   await click(admin, "Reports");
   await admin
     .locator(".metrics")
-    .getByText("₹107.50", { exact: true })
+    .getByText("₹137.50", { exact: true })
     .waitFor();
   await click(admin, "Website settings");
   await admin.locator(".qr").waitFor();

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowRight,
+  Ticket,
   Gift,
   Shuffle,
   ShoppingBag,
@@ -74,10 +75,6 @@ export function Cart({
   const [hold, setHold] = useState<Hold>();
   const [dip, show] = useState(false);
   const [selected, choose] = useState<number[]>([]);
-  const [method, setMethod] = useState<Method>(
-    s.cash ? "cash" : s.upi ? "upi" : "online",
-  );
-  const [proof, upload] = useState("");
   const key = useRef(crypto.randomUUID());
   const { error, busy, run, fail } = useTask();
   const now = useTime();
@@ -122,166 +119,16 @@ export function Cart({
       setHold(result);
     });
   }
-  function place(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fields = Object.fromEntries(new FormData(e.currentTarget));
-    void run(async () => {
-      const order = await api<Order>("place", {
-        name: "",
-        mobile: "",
-        pickup: "",
-        instructions: "",
-        reference: "",
-        ...fields,
-        method,
-        walkIn,
-        key: key.current,
-        proof: method === "upi" ? proof : "",
-      });
-      complete({ id: order.id, key: key.current });
-    });
-  }
-  if (hold) {
-    const time = Math.min(
-      600,
-      Math.max(0, Math.ceil((hold.expires - now) / 1000)),
-    );
-    const uri =
-      "upi://pay?" +
-      new URLSearchParams({
-        pa: s.upiId,
-        pn: "LIVE PAROTO",
-        am: (hold.total / 100).toFixed(2),
-        cu: "INR",
-      }).toString();
+  if (hold)
     return (
-      <Modal title="Checkout" close={back}>
-        <form className="stack" onSubmit={place}>
-          <div className="hint">
-            <Clock size={17} />
-            {time
-              ? "Reserved for " +
-                pad(Math.floor(time / 60)) +
-                ":" +
-                pad(time % 60)
-              : "Hold expired. Return to your cart."}
-          </div>
-          <Lines lines={hold.lines} total={hold.total} />
-          {!!hold.tokens.length && (
-            <p>Free Lucky Dip · {hold.tokens.map((n) => "#" + n).join(", ")}</p>
-          )}
-          <div className="pair">
-            <Field label="Your name">
-              <input
-                name="name"
-                required
-                autoComplete="given-name"
-                maxLength={70}
-              />
-            </Field>
-            <Field label="Mobile number">
-              <input
-                name="mobile"
-                required
-                autoComplete="tel-national"
-                inputMode="tel"
-                pattern="[6-9][0-9]{9}"
-                placeholder="10 digits"
-              />
-            </Field>
-          </div>
-          <div className="pair">
-            <Field
-              label={
-                s.pickupRequired ? "Pickup time" : "Pickup time (optional)"
-              }
-            >
-              <input type="time" name="pickup" required={s.pickupRequired} />
-            </Field>
-            <Field label="Kitchen note (optional)">
-              <input
-                name="instructions"
-                maxLength={140}
-                placeholder="Less spicy, for example"
-              />
-            </Field>
-          </div>
-          <fieldset>
-            <legend>Payment method</legend>
-            <div className="choices">
-              {(Object.keys(methods) as Method[])
-                .filter((m) => s[m])
-                .map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={method === m}
-                    onClick={() => setMethod(m)}
-                  >
-                    {methods[m]}
-                  </button>
-                ))}
-            </div>
-          </fieldset>
-          {method === "upi" && s.upi && (
-            <div className="stack soft">
-              <div className="qr">
-                {data.demo ? (
-                  <>
-                    <QRCodeSVG value="LIVE PAROTO DEMO - DO NOT PAY" />
-                    <strong>Demo only · Do not send money</strong>
-                  </>
-                ) : s.qr ? (
-                  <img width={188} src={s.qr} alt="Merchant UPI QR" />
-                ) : (
-                  <QRCodeSVG size={170} value={uri} />
-                )}
-                <b>
-                  {money(hold.total)} · {s.upiId}
-                </b>
-                {!data.demo && (
-                  <a className="link" href={uri}>
-                    Open UPI app
-                  </a>
-                )}
-              </div>
-              <Field label="UPI transaction reference">
-                <input
-                  required
-                  name="reference"
-                  pattern="[a-zA-Z0-9]{6,35}"
-                  placeholder="Enter the UTR from your payment app"
-                />
-              </Field>
-              <Upload
-                value={proof}
-                set={upload}
-                label="Payment screenshot (optional)"
-              />
-              <small>
-                Staff will verify the transfer before confirming your order.
-              </small>
-            </div>
-          )}
-          {method === "cash" && (
-            <p className="muted">
-              Pay at the counter within 30 minutes to confirm your order.
-            </p>
-          )}
-          {method === "online" && (
-            <p>Continue to secure payment from your receipt.</p>
-          )}
-          <Notice error={error} />
-          <button disabled={busy || !time || !s[method]} className="primary">
-            {busy ? "Placing order…" : "Place order · " + money(hold.total)}
-          </button>
-          <button type="button" disabled={busy} className="link" onClick={back}>
-            Back to cart
-          </button>
-        </form>
-      </Modal>
+      <Checkout
+        hold={hold}
+        data={data}
+        walkIn={walkIn}
+        complete={complete}
+        back={back}
+      />
     );
-  }
   return (
     <Modal title={walkIn ? "Walk-in order" : "Your cart"} close={back}>
       <div className="stack">
@@ -447,6 +294,193 @@ export function Cart({
     </Modal>
   );
 }
+export function Checkout({
+  hold,
+  data,
+  walkIn = false,
+  complete,
+  back,
+}: Pick<CartProps, "data" | "walkIn" | "complete"> & {
+  hold: Hold;
+  back: () => void;
+}) {
+  const s = data.config;
+  const sale = hold.kind === "tokens";
+  const now = useTime();
+  const { error, busy, run } = useTask();
+  const [method, setMethod] = useState<Method>(
+    s.cash ? "cash" : s.upi ? "upi" : "online",
+  );
+  const [proof, upload] = useState("");
+  function place(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    void run(async () => {
+      const order = await api<Order>("place", {
+        name: "",
+        mobile: "",
+        pickup: "",
+        instructions: "",
+        reference: "",
+        ...fields,
+        method,
+        walkIn,
+        key: hold.id,
+        proof: method === "upi" ? proof : "",
+      });
+      complete({ id: order.id, key: hold.id });
+    });
+  }
+  const time = Math.min(
+    600,
+    Math.max(0, Math.ceil((hold.expires - now) / 1000)),
+  );
+  const uri =
+    "upi://pay?" +
+    new URLSearchParams({
+      pa: s.upiId,
+      pn: "LIVE PAROTO",
+      am: (hold.total / 100).toFixed(2),
+      cu: "INR",
+    }).toString();
+  return (
+    <Modal
+      title={sale ? "Token checkout" : "Checkout"}
+      close={() => {
+        if (!busy) back();
+      }}
+    >
+      <form className="stack" onSubmit={place}>
+        <div className="hint">
+          <Clock size={17} />
+          {time
+            ? "Reserved for " +
+              pad(Math.floor(time / 60)) +
+              ":" +
+              pad(time % 60)
+            : "Hold expired. Go back to start again."}
+        </div>
+        <Lines lines={hold.lines} total={hold.total} />
+        {!!hold.tokens.length && (
+          <p>
+            {sale ? "Token numbers" : "Free Lucky Dip"} ·{" "}
+            {hold.tokens.map((n) => "#" + n).join(", ")}
+          </p>
+        )}
+        <div className="pair">
+          <Field label="Your name">
+            <input
+              name="name"
+              required
+              autoComplete="given-name"
+              maxLength={70}
+            />
+          </Field>
+          <Field label="Mobile number">
+            <input
+              name="mobile"
+              required
+              autoComplete="tel-national"
+              inputMode="tel"
+              pattern="[6-9][0-9]{9}"
+              placeholder="10 digits"
+            />
+          </Field>
+        </div>
+        {!sale && (
+          <div className="pair">
+            <Field
+              label={
+                s.pickupRequired ? "Pickup time" : "Pickup time (optional)"
+              }
+            >
+              <input type="time" name="pickup" required={s.pickupRequired} />
+            </Field>
+            <Field label="Kitchen note (optional)">
+              <input
+                name="instructions"
+                maxLength={140}
+                placeholder="Less spicy, for example"
+              />
+            </Field>
+          </div>
+        )}
+        <fieldset>
+          <legend>Payment method</legend>
+          <div className="choices">
+            {(Object.keys(methods) as Method[])
+              .filter((m) => s[m])
+              .map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={method === m}
+                  onClick={() => setMethod(m)}
+                >
+                  {methods[m]}
+                </button>
+              ))}
+          </div>
+        </fieldset>
+        {method === "upi" && s.upi && (
+          <div className="stack soft">
+            <div className="qr">
+              {data.demo ? (
+                <>
+                  <QRCodeSVG value="LIVE PAROTO DEMO - DO NOT PAY" />
+                  <strong>Demo only · Do not send money</strong>
+                </>
+              ) : s.qr ? (
+                <img width={188} src={s.qr} alt="Merchant UPI QR" />
+              ) : (
+                <QRCodeSVG size={170} value={uri} />
+              )}
+              <b>
+                {money(hold.total)} · {s.upiId}
+              </b>
+              {!data.demo && (
+                <a className="link" href={uri}>
+                  Open UPI app
+                </a>
+              )}
+            </div>
+            <Field label="UPI transaction reference">
+              <input
+                required
+                name="reference"
+                pattern="[a-zA-Z0-9]{6,35}"
+                placeholder="Enter the UTR from your payment app"
+              />
+            </Field>
+            <Upload
+              value={proof}
+              set={upload}
+              label="Payment screenshot (optional)"
+            />
+            <small>
+              Staff will verify the transfer before confirming your order.
+            </small>
+          </div>
+        )}
+        {method === "cash" && (
+          <p className="muted">
+            Pay at the counter within 30 minutes to confirm your order.
+          </p>
+        )}
+        {method === "online" && (
+          <p>Continue to secure payment from your receipt.</p>
+        )}
+        <Notice error={error} />
+        <button disabled={busy || !time || !s[method]} className="primary">
+          {busy ? "Placing order…" : "Place order · " + money(hold.total)}
+        </button>
+        <button type="button" disabled={busy} className="link" onClick={back}>
+          {sale ? "Back to tokens" : "Back to cart"}
+        </button>
+      </form>
+    </Modal>
+  );
+}
 export function Receipt({
   order: o,
   config,
@@ -455,6 +489,7 @@ export function Receipt({
   config: Config;
 }) {
   const paid = o.payment === "Paid";
+  const sale = o.kind === "tokens";
   const collect = o.stage !== "Completed" && o.stage !== "Cancelled";
   return (
     <div className="receipt stack">
@@ -465,7 +500,7 @@ export function Receipt({
       </div>
       <div className="soft stack">
         <b>{o.stage}</b>
-        {o.stage !== "Cancelled" && (
+        {!sale && o.stage !== "Cancelled" && (
           <div className="steps">
             {stages.slice(0, 5).map((stage, i) => (
               <span
@@ -492,15 +527,19 @@ export function Receipt({
       <Lines lines={o.lines} total={o.total} />
       {!!o.tokens.length && (
         <div className="hint">
-          <Gift size={18} />
-          Lucky Dip ·{" "}
+          {sale ? <Ticket size={18} /> : <Gift size={18} />}
+          {sale ? "Tokens" : "Lucky Dip"} ·{" "}
           {o.tokensExpired ||
           o.stage === "Cancelled" ||
           o.payment === "Refunded"
             ? "Released"
             : paid
-              ? "Allocated"
-              : "Reserved until " + when(o.tokenExpiry)}{" "}
+              ? sale
+                ? "Issued"
+                : "Allocated"
+              : o.tokenExpiry
+                ? "Reserved until " + when(o.tokenExpiry)
+                : "Reserved for verification"}{" "}
           · {o.tokens.map((n) => "#" + n).join(", ")}
         </div>
       )}

@@ -4,6 +4,8 @@ import {
   categories,
   expenseTypes,
   tokenNumbers,
+  tokenPrice,
+  type Board,
   money,
   unit,
   when,
@@ -330,6 +332,135 @@ function CampaignForm({
     </form>
   );
 }
+function NumberSales({
+  data,
+  save,
+  busy,
+}: {
+  data: Board;
+  save: Save;
+  busy: boolean;
+}) {
+  const s = data.tokenSales;
+  const numbers = tokenNumbers(s);
+  const tickets = new Map(data.numberedTokens.map((t) => [t.number, t]));
+  const sales = data.orders.filter((o) => o.kind === "tokens");
+  const verified = sales.filter((o) => o.payment === "Paid");
+  const rowStatus = (n: number) =>
+    tickets.get(n)?.state === "Allocated"
+      ? "Sold"
+      : tickets.get(n)?.state || "Available";
+  function submit(e: FormEvent<HTMLFormElement>) {
+    const f = values(e);
+    save("tokenSales", {
+      active: !!f.active,
+      start: +f.start,
+      count: +f.end - +f.start + 1,
+      limit: +f.limit,
+    });
+  }
+  return (
+    <div className="stack token-sale-admin">
+      <form className="panel stack" onSubmit={submit}>
+        <div className="row">
+          <h3>Numbered tokens · {money(tokenPrice)} each</h3>
+          <a className="link" href="/tokens">
+            Open token page
+          </a>
+        </div>
+        <label>
+          <input name="active" type="checkbox" defaultChecked={s.active} />{" "}
+          Enable separate token sales
+        </label>
+        <div className="pair">
+          <NumberInput
+            label="First token number"
+            name="start"
+            min={1}
+            max={999999}
+            amount={s.start}
+          />
+          <NumberInput
+            label="Last token number"
+            name="end"
+            min={1}
+            max={999999}
+            amount={s.start + s.count - 1}
+          />
+          <NumberInput
+            label="Tokens per purchase"
+            name="limit"
+            min={1}
+            max={10}
+            amount={s.limit}
+          />
+        </div>
+        <button className="primary self-start" disabled={busy}>
+          Save token settings
+        </button>
+      </form>
+      <section className="panel stack">
+        <h3>
+          {numbers.length - tickets.size} available ·{" "}
+          {data.numberedTokens.filter((t) => t.state === "Reserved").length}{" "}
+          reserved ·{" "}
+          {data.numberedTokens.filter((t) => t.state === "Allocated").length}{" "}
+          sold
+        </h3>
+        <div className="tokens">
+          {numbers.map((n) => (
+            <span
+              key={n}
+              className={tickets.get(n)?.state || "Available"}
+              title={[rowStatus(n), tickets.get(n)?.order]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              {n}
+            </span>
+          ))}
+        </div>
+        <div className="row">
+          <b>
+            Collected after refunds ·{" "}
+            {money(verified.reduce((sum, o) => sum + o.total, 0))}
+          </b>
+          <button
+            className="secondary"
+            onClick={() =>
+              csv("numbered tokens", [
+                ["Number", "State", "Order", "Price INR"],
+                ...numbers.map((n) => [
+                  n,
+                  rowStatus(n),
+                  tickets.get(n)?.order || "",
+                  tokenPrice / 100,
+                ]),
+              ])
+            }
+          >
+            Export tokens
+          </button>
+        </div>
+      </section>
+      <section className="panel stack">
+        <h3>Token orders</h3>
+        {sales.length === 0 && <p className="muted">No token orders yet.</p>}
+        {sales.map((o) => (
+          <div className="record" key={o.id}>
+            <b>{o.id}</b>
+            <span>
+              {o.name} · #{o.tokens.join(", #")}
+            </span>
+            <span>
+              {money(o.total)} · {o.payment}
+            </span>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
 export default function Settings({ page, data, refresh }: PanelProps) {
   const { busy, run, fail, error } = useTask();
   const [edit, setEdit] = useState<Item>();
@@ -358,6 +489,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
   const numbers = tokenNumbers(c);
   const participants = data.orders.filter(
     (o) =>
+      o.kind !== "tokens" &&
       o.campaign === c.id &&
       o.tokens.length &&
       !o.tokensExpired &&
@@ -388,7 +520,10 @@ export default function Settings({ page, data, refresh }: PanelProps) {
           {success}
         </div>
       )}
-      {!["Website settings", "Lucky Dip"].includes(page) && (
+      {page === "Tokens" && (
+        <NumberSales key={revision} data={data} busy={busy} save={save} />
+      )}
+      {!["Website settings", "Lucky Dip", "Tokens"].includes(page) && (
         <div className="toolbar">
           <input
             className="control"

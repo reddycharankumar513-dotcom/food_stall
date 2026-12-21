@@ -17,6 +17,8 @@ import {
   itemPath,
   readCampaign,
   readConfig,
+  readTokenSales,
+  salesPath,
   setItem,
   signal,
 } from "./orders.js";
@@ -33,13 +35,16 @@ function photo(t: Tx, value: string) {
 }
 
 export async function catalog(db: Db, staff = false): Promise<Catalog> {
-  const [config, c, food, addons, cats] = await Promise.all([
-    readConfig(db),
-    readCampaign(db),
-    db.list<Item>("menu_items"),
-    db.list<Item>("addons"),
-    db.list<{ name: string; position: number }>("categories"),
-  ]);
+  const [config, c, food, addons, cats, tokenSales, numbered] =
+    await Promise.all([
+      readConfig(db),
+      readCampaign(db),
+      db.list<Item>("menu_items"),
+      db.list<Item>("addons"),
+      db.list<{ name: string; position: number }>("categories"),
+      readTokenSales(db),
+      db.list<Token>("numbered_tokens"),
+    ]);
   check(c, "Configure the stall first.", 503);
   const tickets = await db.list<Token>("lucky_dip_tokens", [
     "campaign",
@@ -55,6 +60,10 @@ export async function catalog(db: Db, staff = false): Promise<Catalog> {
     .sort((a, b) => a.position - b.position);
   const campaign = staff || c.published ? c : { ...c, winner: 0 };
   return {
+    tokenSales,
+    numberedTokens: numbered.map(({ number, state, order }) =>
+      staff && order ? { number, state, order } : { number, state },
+    ),
     items,
     config,
     campaign,
@@ -82,8 +91,10 @@ export async function board(db: Db, me: Staff, kitchen = false) {
     return {
       me,
       orders: orders
-        .filter((o) =>
-          ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
+        .filter(
+          (o) =>
+            o.kind !== "tokens" &&
+            ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
         )
         .map(({ id, lines, pickup, instructions, created, stage }) => ({
           id,
@@ -182,6 +193,20 @@ export async function manage(
       t.put("users/" + userId, { ...user, id: userId });
       detail =
         user.email + " " + user.role + (user.active ? " enabled" : " disabled");
+    } else if (action === "tokenSales") {
+      const settings = v.tokenSales.parse(input);
+      const issued = await t.list<Token>("numbered_tokens");
+      check(
+        issued.every((i) => inTokenRange(settings, i.number)),
+        "The range must include all reserved and sold numbers.",
+      );
+      t.put(salesPath, settings);
+      detail =
+        settings.start +
+        "–" +
+        (settings.start + settings.count - 1) +
+        " · " +
+        (settings.active ? "enabled" : "paused");
     } else if (["campaign", "draw", "publish"].includes(action)) {
       const c = await readCampaign(t);
       check(c, "Campaign unavailable.");

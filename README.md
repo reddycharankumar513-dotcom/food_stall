@@ -2,11 +2,12 @@
 
 **Hot Parotta. Fresh Taste.**
 
-A pickup ordering site for a single stall. Customers order as guests. The kitchen sees confirmed food tickets, quantities, notes and pickup times. Staff verify payments and collection. Lucky Dip is a free, optional extra.
+A pickup ordering site for a single stall. Customers order as guests. The kitchen sees confirmed food tickets, quantities, notes and pickup times. Staff verify payments and collection. Numbered tokens cost ₹50 each and have a dedicated checkout.
 
 | Route | Audience | What it does |
 | --- | --- | --- |
 | `/` | Customers | Browse, save dishes, pre-order, submit payment details, track and print a receipt |
+| [`/tokens`](http://127.0.0.1:5173/tokens) | Customers | Buy numbered tokens separately and keep food in the cart |
 | `/admin` | Administrators and cashiers | Process orders, run the stall, manage stock and review finances |
 | `/kitchen` | Kitchen and authorized staff | Prepare and release paid orders |
 | `/api/stall` | Application | Validated Node API, public menu images and authenticated maintenance |
@@ -55,11 +56,12 @@ On the final domain, print the menu QR from Website settings and scan it on a ph
 ## Operations and accounting
 
 - The server recalculates prices and discounts in integer paise. A transaction reserves stock and optional numbers for ten minutes. Going back from checkout releases that hold. Order submission is idempotent per checkout key. Receipt access uses a random key for the device or order ID plus the original mobile number. Recent keys and cart selections remain on that browser. Use a private session on shared devices.
-- A pending cash order expires after 30 minutes and returns inventory. Submitted UPI and online orders stay open for reconciliation. Their token holds expire after 30 minutes so late approval cannot claim a reassigned number. Staff must resolve abandoned electronic orders after checking the merchant ledger. Expired holds are reclaimed on active reads and before reservations. The scheduled endpoint also runs during idle periods.
+- A pending cash order expires after 30 minutes and returns inventory or token numbers. Submitted UPI and online token orders keep their numbers reserved until staff confirm or reject payment. Staff must resolve abandoned electronic orders after checking the merchant ledger. Expired holds are reclaimed on active reads and before reservations. The scheduled endpoint also runs during idle periods.
 - Manual UPI requires a unique transaction reference. A screenshot is optional and private. Compare the actual incoming amount and reference in the merchant account before approving. A screenshot never settles an order. Record cash only after receiving it.
 - Razorpay is optional. Set the two server keys, configure capture at the provider, and enable the method. Start with test keys in staging. Checkout verifies the returned signature and fetches the matching captured INR payment server-side. If the buyer closes the page, staff can use **Check Razorpay** to reconcile the provider order. Check the provider before cancelling an unresolved order. There is no automatic refund initiation. Return the full amount through the original payment channel first, then use **Record refund** once.
 - Paid orders move from Confirmed to Preparing to Ready for pickup. Collection checks the code and order state in one transaction. Only unprepared cancellations or refunds return stock. The kitchen sound button needs a tap to enable browser audio.
-- Lucky Dip starts disabled in production. The default range includes all 98 numbers from 1303 to 1400. Administrators can change the first and last numbers, per-order limit, minimum order, prize and earliest draw time in IST. Participation never changes the amount. A draw waits for pending holds to resolve, uses an eligible allocated number, records the pool and winner, then requires a separate publish action. Published campaigns can be replaced with a fresh range.
+- The **Tokens** page sells numbers 1303 through 1400 in standalone orders of up to 10 tokens. Each number costs ₹50. Cashiers can use **Sell tokens** in Live orders. After payment, token orders go directly to counter pickup and stay out of the kitchen. Staff can scan the collection QR once. Refunds before pickup return numbers for resale. Collected numbers remain used.
+- Administrators can pause sales, edit the range and limit, or export the register in **Tokens**. The server keeps these purchases in `numbered_tokens` with configuration in `settings/token_sales`. They never enter a prize draw. Legacy free promotions have separate records and are disabled on fresh installations.
 - Finance uses Asia/Kolkata time. Gross verified revenue includes payments on their verification dates. Net revenue subtracts refunds on their recording dates. Net profit also subtracts recorded expenses. Average order value divides gross by verified orders. Pending amounts never enter collected revenue. Promotional participation is counted separately from food and paid add-ons.
 
 ## Data and access
@@ -85,7 +87,7 @@ The Chrome tests start an isolated in-memory API with the built frontend at port
 firebase emulators:exec --only firestore --project demo-live-paroto "npm test"
 ```
 
-The integration suite clears only the named local demo database. It refuses external emulator hosts and live service credentials. The browser suite verifies checkout with and without tokens, staff and kitchen synchronization, photo uploads, pricing, inventory, expenses and report totals. Live merchant transfers, real account provisioning and Vercel deployment require the operator's configured services.
+The integration suite clears only the named local demo database. It refuses external emulator hosts and live service credentials. The browser suite verifies separate food and token checkouts, staff and kitchen synchronization, photo uploads, pricing, inventory, expenses and report totals. Live merchant transfers, real account provisioning and Vercel deployment require the operator's configured services.
 
 The [food assets](public/food) were generated with the built-in image generation tool. [Photography prompts](docs/photography.md) are included. The typefaces ship locally through Fontsource. Rollup uses its WebAssembly distribution for compatibility with Windows application control.
 

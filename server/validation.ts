@@ -23,7 +23,8 @@ const mobile = z
   .trim()
   .regex(/^[6-9][0-9]{9}$/, "Enter a 10-digit Indian mobile number");
 export const action = z.object({ action: z.string() });
-export const reserve = z.object({
+const foodReservation = z.object({
+  kind: z.literal("food").optional(),
   key,
   items: z
     .array(z.object({ id, qty: number.min(1).max(100) }))
@@ -33,6 +34,31 @@ export const reserve = z.object({
   total: number,
   campaign: id,
 });
+export const reserve = z.union([
+  foodReservation,
+  z.object({
+    kind: z.literal("tokens"),
+    key,
+    total: number,
+    tokens: z.array(number.min(1)).min(1).max(10),
+    items: z.array(z.never()).max(0).optional(),
+    campaign: z.never().optional(),
+  }),
+]);
+export const tokenSales = z
+  .object({
+    active: bool,
+    start: number.min(1).max(999999),
+    count: z
+      .int()
+      .min(1, "Enter the last number after the first.")
+      .max(1000, "Use up to 1,000 numbers."),
+    limit: number.min(1).max(10),
+  })
+  .refine(
+    (s) => s.start + s.count - 1 <= 999999 && s.limit <= s.count,
+    "Check the range and per-order limit.",
+  );
 export const release = z.object({ key });
 export const place = z.object({
   key,

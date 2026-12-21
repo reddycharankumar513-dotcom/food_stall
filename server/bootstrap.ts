@@ -1,5 +1,10 @@
 import { firebase } from "./store.js";
-import { categories, emptyConfig, emptyCampaign } from "../src/model.js";
+import {
+  categories,
+  emptyConfig,
+  emptyCampaign,
+  defaultTokenSales,
+} from "../src/model.js";
 const { auth, store } = firebase();
 const user = await auth.getUser(process.env.ADMIN_UID || "");
 if (!user.email || user.disabled)
@@ -14,6 +19,7 @@ await store.tx(async (t) => {
     active: true,
   });
   t.put("settings/store", emptyConfig);
+  t.put("settings/token_sales", defaultTokenSales);
   t.put("lucky_dip_campaigns/current", emptyCampaign);
   categories.forEach((name, position) =>
     t.put("categories/" + position, { name, position }),
