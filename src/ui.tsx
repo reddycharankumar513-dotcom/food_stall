@@ -105,17 +105,20 @@ export function Qty({
   change,
   max,
   name,
+  showZero = false,
 }: {
   count: number;
   change: (n: number) => void;
   max: number;
   name: string;
+  showZero?: boolean;
 }) {
-  return count ? (
+  return count || showZero ? (
     <div className="qty">
       <button
         type="button"
         aria-label={"Remove one " + name}
+        disabled={!count}
         onClick={() => change(count - 1)}
       >
         <Minus size={16} />

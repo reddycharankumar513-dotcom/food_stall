@@ -15,6 +15,7 @@ import {
   money,
   stages,
   tokenNumbers,
+  tokenPrice,
   inTokenRange,
   unit,
   when,
@@ -28,9 +29,11 @@ import {
 } from "./model";
 import { Field, Modal, Notice, Qty, Upload, Brand } from "./ui";
 import { api, pad, useLive, useTask } from "./client";
+import { useTokenOrder, type TokenOrderProps } from "./tokenOrder";
 export type Recent = { id: string; key: string };
 type CartProps = {
   data: Catalog;
+  tokenOrder: Omit<TokenOrderProps, "data">;
   cart: Basket;
   change: (id: string, n: number) => void;
   close: () => void;
@@ -63,9 +66,70 @@ function Lines({ lines, total }: { lines: Line[]; total: number }) {
     </div>
   );
 }
+function CartTokenRow({
+  sale,
+  limit,
+  pending,
+}: {
+  sale: ReturnType<typeof useTokenOrder>;
+  limit: number;
+  pending: boolean;
+}) {
+  const { selected, next, conflict, canSell } = sale;
+  const qty = selected.length;
+  const consecutive =
+    qty > 2 && selected.every((n, i) => n === selected[0] + i);
+  let detail = "Separate checkout";
+  if (!canSell) detail = "Sales paused";
+  else if (!qty && next === undefined) detail = "Sold out";
+  else if (consecutive) detail = "#" + selected[0] + "–#" + selected.at(-1);
+  else if (qty) detail = selected.map((n) => "#" + n).join(", ");
+
+  return (
+    <fieldset
+      className="soft stack min-w-0"
+      disabled={pending}
+      aria-label="Tokens"
+    >
+      <div className="row">
+        <div>
+          <b>
+            Tokens ·{" "}
+            <span className="whitespace-nowrap">{money(tokenPrice)} each</span>
+          </b>
+          <small className="block" aria-live="polite">
+            {detail}
+          </small>
+        </div>
+        <Qty
+          name="token"
+          showZero
+          count={qty}
+          max={canSell && next !== undefined ? limit : 0}
+          change={(n) => {
+            const number = n > qty ? next : (conflict ?? selected.at(-1));
+            if (number !== undefined) sale.pick(number);
+          }}
+        />
+      </div>
+      <Notice error={sale.error} />
+      {qty > 0 && (
+        <button
+          className="secondary"
+          disabled={!sale.canCheckout}
+          onClick={sale.checkout}
+        >
+          Checkout tokens · {money(sale.total)} <ArrowRight size={16} />
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
 export function Cart({
   cart,
   data,
+  tokenOrder,
   close,
   change,
   complete,
@@ -77,6 +141,9 @@ export function Cart({
   const [selected, choose] = useState<number[]>([]);
   const key = useRef(crypto.randomUUID());
   const { error, busy, run, fail } = useTask();
+  const sale = useTokenOrder({ data, ...tokenOrder });
+  const qty = sale.selected.length;
+  const pending = busy || sale.busy;
   const now = useTime();
   const items = data.items.filter((i) => i.enabled && cart[i.id] > 0);
   const total = items.reduce((a, i) => a + unit(i) * cart[i.id], 0);
@@ -97,7 +164,7 @@ export function Cart({
       ]);
   }
   function back() {
-    if (busy) return;
+    if (pending) return;
     if (hold) {
       void api("release", { key: hold.id }).catch(() => {});
       setHold(undefined);
@@ -119,6 +186,10 @@ export function Cart({
       setHold(result);
     });
   }
+  if (sale.payment)
+    return (
+      <Checkout {...sale.payment} walkIn={walkIn} backLabel="Back to cart" />
+    );
   if (hold)
     return (
       <Checkout
@@ -132,7 +203,7 @@ export function Cart({
   return (
     <Modal title={walkIn ? "Walk-in order" : "Your cart"} close={back}>
       <div className="stack">
-        {!items.length ? (
+        {!items.length && !qty && (
           <div className="empty">
             <ShoppingBag />
             <h3>Your cart is empty</h3>
@@ -140,45 +211,52 @@ export function Cart({
               Browse menu
             </button>
           </div>
-        ) : (
-          <>
-            {items.map((i) => (
-              <div className="row" key={i.id}>
-                <img className="thumb" src={i.image || "/mark.svg"} alt="" />
-                <div className="grow">
-                  <b>{i.name}</b>
-                  <p>{money(unit(i) * cart[i.id])}</p>
-                  {i.stock < cart[i.id] && (
-                    <small className="low">
-                      {i.stock
-                        ? "Reduce the quantity to continue."
-                        : "Sold out"}
-                    </small>
-                  )}
-                </div>
+        )}
+        {items.map((i) => (
+          <div className="row" key={i.id}>
+            <img className="thumb" src={i.image || "/mark.svg"} alt="" />
+            <div className="grow">
+              <b>{i.name}</b>
+              <p>{money(unit(i) * cart[i.id])}</p>
+              {i.stock < cart[i.id] && (
+                <small className="low">
+                  {i.stock ? "Reduce the quantity to continue." : "Sold out"}
+                </small>
+              )}
+            </div>
+            <Qty
+              name={i.name}
+              count={cart[i.id]}
+              max={Math.min(i.stock, s.maxQty - count + cart[i.id])}
+              change={(n) => change(i.id, n)}
+            />
+          </div>
+        ))}
+        {!!items.length &&
+          data.items
+            .filter((i) => i.addon && !cart[i.id] && i.stock > 0)
+            .map((i) => (
+              <div className="row soft" key={i.id}>
+                <b>
+                  {i.name} · {money(unit(i))}
+                </b>
                 <Qty
                   name={i.name}
-                  count={cart[i.id]}
-                  max={Math.min(i.stock, s.maxQty - count + cart[i.id])}
+                  count={0}
+                  max={s.maxQty - count}
                   change={(n) => change(i.id, n)}
                 />
               </div>
             ))}
-            {data.items
-              .filter((i) => i.addon && !cart[i.id] && i.stock > 0)
-              .map((i) => (
-                <div className="row soft" key={i.id}>
-                  <b>
-                    {i.name} · {money(unit(i))}
-                  </b>
-                  <Qty
-                    name={i.name}
-                    count={0}
-                    max={s.maxQty - count}
-                    change={(n) => change(i.id, n)}
-                  />
-                </div>
-              ))}
+        {(data.tokenSales.active || qty > 0) && (
+          <CartTokenRow
+            sale={sale}
+            limit={data.tokenSales.limit}
+            pending={pending}
+          />
+        )}
+        {!!items.length && (
+          <>
             {c.active && (!c.drawAt || c.drawAt > now) && (
               <div className="stack promotion">
                 <div className="row">
@@ -272,7 +350,7 @@ export function Cart({
               </div>
             )}
             <strong className="row text-xl">
-              Total <span>{money(total)}</span>
+              {qty ? "Food total" : "Total"} <span>{money(total)}</span>
             </strong>
             <Notice error={error} />
             {!items.some((i) => !i.addon) && (
@@ -280,15 +358,18 @@ export function Cart({
             )}
             <button
               className="primary"
-              disabled={busy || !s.open || !items.some((i) => !i.addon)}
+              disabled={pending || !s.open || !items.some((i) => !i.addon)}
               onClick={checkout}
             >
-              {s.open ? "Checkout" : "Ordering paused"} <ArrowRight size={18} />
-            </button>
-            <button className="link" disabled={busy} onClick={close}>
-              Continue shopping
+              {!s.open ? "Ordering paused" : qty ? "Checkout food" : "Checkout"}{" "}
+              <ArrowRight size={18} />
             </button>
           </>
+        )}
+        {(!!items.length || !!qty) && (
+          <button className="link" disabled={pending} onClick={close}>
+            Continue shopping
+          </button>
         )}
       </div>
     </Modal>
@@ -300,9 +381,11 @@ export function Checkout({
   walkIn = false,
   complete,
   back,
+  backLabel,
 }: Pick<CartProps, "data" | "walkIn" | "complete"> & {
   hold: Hold;
   back: () => void;
+  backLabel?: string;
 }) {
   const s = data.config;
   const sale = hold.kind === "tokens";
@@ -475,7 +558,7 @@ export function Checkout({
           {busy ? "Placing order…" : "Place order · " + money(hold.total)}
         </button>
         <button type="button" disabled={busy} className="link" onClick={back}>
-          {sale ? "Back to tokens" : "Back to cart"}
+          {backLabel ?? (sale ? "Back to tokens" : "Back to cart")}
         </button>
       </form>
     </Modal>

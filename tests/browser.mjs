@@ -95,10 +95,27 @@ try {
   console.log("Cash checkout without tokens, kitchen and collection passed");
   await click(store, "Add Egg Parotta");
   await store.locator(".cart-toggle").click();
+  const cart = store.getByRole("dialog", { name: "Your cart" });
+  const tokenRow = cart.getByRole("group", { name: "Tokens" });
+  assert.doesNotMatch(await cart.innerText(), /Lucky Dip/i);
+  assert.match(await tokenRow.innerText(), /Tokens · ₹50 each/);
+  assert.match(
+    await tokenRow.locator("xpath=preceding-sibling::*[1]").innerText(),
+    /Extra Parotta/,
+  );
+  assert.ok(await tokenRow.getByLabel("Remove one token").isDisabled());
+  await click(store, "Add one token");
+  await click(store, "Add one token");
+  await click(store, "Remove one token");
+  assert.equal(await tokenRow.locator(".qty").innerText(), "1");
+  await click(store, "Checkout tokens · ₹50");
+  await store.getByText("Token numbers · #1303", { exact: true }).waitFor();
   assert.doesNotMatch(
     await store.locator("dialog").innerText(),
-    /Lucky Dip|tokens/i,
+    /Egg Parotta|Kitchen note/,
   );
+  await click(store, "Back to cart");
+  await cart.getByText("Egg Parotta").waitFor();
   await click(store, "Close");
   await click(store, "Tokens");
   await store.locator(".tokens button").first().waitFor();
@@ -108,7 +125,12 @@ try {
     await store.locator(".tokens button").allTextContents(),
     numbers,
   );
-  await click(store, "1303");
+  assert.equal(
+    await store
+      .getByRole("button", { name: "1303", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
   await click(store, "1400");
   assert.equal(await store.locator(".token-sum strong").innerText(), "₹100");
   await click(store, "Checkout");
@@ -144,6 +166,52 @@ try {
   console.log(
     "Separate token order, UPI verification and food cart isolation passed",
   );
+  await click(store, "Add one token");
+  await tokenRow.getByText("#1304", { exact: true }).waitFor();
+  for (let i = 1; i < 10; i++) await click(store, "Add one token");
+  assert.ok(await tokenRow.getByLabel("Add one token").isDisabled());
+  await tokenRow.getByText("#1304–#1313", { exact: true }).waitFor();
+  await click(store, "Checkout tokens · ₹500");
+  await store.getByText("10 × Tokens", { exact: true }).waitFor();
+  await store.getByText(/Token numbers · #1304, #1305, .*#1313/).waitFor();
+  await input(store, "name", "Token Customer");
+  await input(store, "mobile", "9000000000");
+  await click(store, "Place order · ₹500");
+  await store
+    .locator(".receipt")
+    .getByText(/Tokens · Reserved until/)
+    .waitFor();
+  await click(store, "Close");
+  await store.locator(".cart-toggle").click();
+  await cart.getByText("Egg Parotta").waitFor();
+  assert.equal(await tokenRow.locator(".qty").innerText(), "0");
+  await click(store, "Add one token");
+  await click(store, "Checkout food");
+  await store.locator("dialog").getByText("1 × Egg Parotta").waitFor();
+  assert.doesNotMatch(await store.locator("dialog").innerText(), /tokens/i);
+  await click(store, "Back to cart");
+  await click(store, "Remove one Egg Parotta");
+  await click(store, "Checkout tokens · ₹50");
+  await store.getByText("Token numbers · #1314", { exact: true }).waitFor();
+  await click(store, "Back to cart");
+  await click(store, "Remove one token");
+  await cart.getByText("Your cart is empty").waitFor();
+  console.log(
+    "Cart token controls, availability, limits and separate checkouts passed",
+  );
+  // Load the released numbers before the next walk-in, independent of polling.
+  await admin.reload();
+  await click(admin, "Live orders");
+  await click(admin, "+ Walk-in order");
+  await click(admin, "Add Classic Parotta");
+  await click(admin, "Review cart");
+  await click(admin, "Add one token");
+  await click(admin, "Checkout tokens · ₹50");
+  await admin.getByText("Token numbers · #1314", { exact: true }).waitFor();
+  await click(admin, "Back to cart");
+  await click(admin, "Remove one token");
+  await click(admin, "Close");
+  await click(admin, "Close");
   await click(admin, "Tokens");
   await admin.locator(".tokens span").first().waitFor();
   assert.deepEqual(

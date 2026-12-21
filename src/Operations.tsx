@@ -62,6 +62,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   const [search, set] = useState("");
   const [filter, choose] = useState("");
   const [cart, count] = useState<Basket>({});
+  const selection = useState<number[]>([]);
   const [modal, open] = useState("");
   const [selected, pick] = useState("");
   const [code, enter] = useState("");
@@ -103,6 +104,14 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       (!filter || o.stage === filter || o.payment === filter),
   );
   const selectedOrder = data.orders.find((o) => o.id === selected);
+  const tokenOrder = {
+    selection,
+    refresh,
+    complete: (row: { id: string }) => {
+      pick(row.id);
+      open("receipt");
+    },
+  };
   const close = () => {
     if (!busy) {
       open("");
@@ -387,15 +396,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         </Modal>
       )}
       {modal === "tokens" && (
-        <TokenShop
-          data={data}
-          close={close}
-          refresh={refresh}
-          complete={(row) => {
-            pick(row.id);
-            open("receipt");
-          }}
-        />
+        <TokenShop data={data} close={close} {...tokenOrder} />
       )}
       {modal === "new" && (
         <Modal title="Walk-in order" close={close}>
@@ -427,6 +428,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         <Cart
           walkIn
           data={data}
+          tokenOrder={tokenOrder}
           cart={cart}
           change={(id, n) => count({ ...cart, [id]: n })}
           close={() => open("new")}

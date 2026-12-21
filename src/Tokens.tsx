@@ -1,82 +1,31 @@
-import { useRef, useState } from "react";
 import { ArrowRight, Ticket, X, PlusCircle } from "lucide-react";
-import { api, useTask } from "./client";
-import {
-  money,
-  tokenPrice,
-  tokenNumbers,
-  type Catalog,
-  type Hold,
-} from "./model";
+import { money, tokenPrice } from "./model";
 import { Modal, Notice } from "./ui";
-import { Checkout, type Recent } from "./checkout";
+import { Checkout } from "./checkout";
+import { useTokenOrder, type TokenOrderProps } from "./tokenOrder";
 import "./tokens.css";
 
-type Props = {
-  data: Catalog;
-  complete: (row: Recent) => void;
-  refresh: () => Promise<void>;
-  close?: () => void;
-};
-export function TokenShop({ data, complete, refresh, close }: Props) {
-  const [selected, setSelected] = useState<number[]>([]);
-  const [hold, setHold] = useState<Hold>();
-  const key = useRef(crypto.randomUUID());
-  const { error, busy, run, fail } = useTask();
-  const settings = data.tokenSales;
-  const numbers = tokenNumbers(settings);
-  const blocked = new Map(data.numberedTokens.map((t) => [t.number, t.state]));
-  const canSell = settings.active && data.config.open;
-  const total = selected.length * tokenPrice;
-  const available = numbers.filter(
-    (n) => !blocked.has(n) && !selected.includes(n),
-  );
-  const conflict = selected.some((n) => blocked.has(n) || !numbers.includes(n));
-  const full = selected.length >= settings.limit;
-  function pick(n: number) {
-    fail("");
-    key.current = crypto.randomUUID();
-    setSelected(
-      selected.includes(n)
-        ? selected.filter((v) => v !== n)
-        : [...selected, n].sort((a, b) => a - b),
-    );
-  }
-  function checkout() {
-    void run(async () => {
-      const result = await api<Hold>("reserve", {
-        kind: "tokens",
-        key: key.current,
-        tokens: selected,
-        total,
-      });
-      setHold(result);
-    });
-  }
-  function release() {
-    if (!hold || busy) return;
-    setHold(undefined);
-    key.current = crypto.randomUUID();
-    void run(async () => {
-      await api("release", { key: hold.id });
-      await refresh();
-    });
-  }
-  const payment = hold && (
-    <Checkout
-      data={data}
-      hold={hold}
-      back={release}
-      walkIn={!!close}
-      complete={(row) => {
-        setSelected([]);
-        setHold(undefined);
-        key.current = crypto.randomUUID();
-        void refresh();
-        complete(row);
-      }}
-    />
-  );
+type Props = TokenOrderProps & { close?: () => void };
+
+export function TokenShop({ close, ...props }: Props) {
+  const settings = props.data.tokenSales;
+  const {
+    selected,
+    numbers,
+    blocked,
+    canSell,
+    total,
+    next,
+    full,
+    pick,
+    clear,
+    busy,
+    error,
+    canCheckout,
+    checkout,
+    payment: reservation,
+  } = useTokenOrder(props);
+  const payment = reservation && <Checkout {...reservation} walkIn={!!close} />;
   const content = (
     <div className={"token-shop" + (close ? " counter-mode" : "")}>
       <div className="token-heading">
@@ -102,8 +51,8 @@ export function TokenShop({ data, complete, refresh, close }: Props) {
             </h3>
             <button
               className="link"
-              disabled={busy || full || !canSell || !available.length}
-              onClick={() => pick(available[0])}
+              disabled={busy || full || !canSell || next === undefined}
+              onClick={() => next !== undefined && pick(next)}
             >
               <PlusCircle size={16} />
               Next available
@@ -145,15 +94,7 @@ export function TokenShop({ data, complete, refresh, close }: Props) {
           <div className="row">
             <h3>Your tokens</h3>
             {selected.length > 0 && (
-              <button
-                className="link"
-                disabled={busy}
-                onClick={() => {
-                  setSelected([]);
-                  fail("");
-                  key.current = crypto.randomUUID();
-                }}
-              >
+              <button className="link" disabled={busy} onClick={clear}>
                 Clear all
               </button>
             )}
@@ -183,28 +124,15 @@ export function TokenShop({ data, complete, refresh, close }: Props) {
             </span>
             <strong>{money(total)}</strong>
           </div>
-          <Notice
-            error={
-              error ||
-              (conflict
-                ? "A selected number is unavailable. Remove it to continue."
-                : "")
-            }
-          />
+          <Notice error={error} />
           <button
             className="primary"
             onClick={checkout}
-            disabled={
-              busy ||
-              conflict ||
-              !selected.length ||
-              !canSell ||
-              selected.length > settings.limit
-            }
+            disabled={!canCheckout}
           >
             {!canSell
               ? "Sales paused"
-              : !available.length && !selected.length
+              : next === undefined && !selected.length
                 ? "Sold out"
                 : "Checkout"}{" "}
             <ArrowRight size={18} />

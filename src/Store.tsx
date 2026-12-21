@@ -20,7 +20,14 @@ import {
   Tag,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { money, unit, type Item, type Catalog, type Basket } from "./model";
+import {
+  money,
+  tokenPrice,
+  unit,
+  type Item,
+  type Catalog,
+  type Basket,
+} from "./model";
 import { api, useLive, useSaved } from "./client";
 import { Brand, Modal, Qty, Switch, Notice } from "./ui";
 import { Cart, Track, type Recent } from "./checkout";
@@ -136,6 +143,7 @@ export default function Store() {
     api("catalog"),
   );
   const [cart, setCart] = useSaved<Basket>("lp.cart", {});
+  const selection = useSaved<number[]>("lp.tokens", []);
   const [saved, setSaved] = useSaved<string[]>("lp.saved", []);
   const [history, setHistory] = useSaved<Recent[]>("lp.receipts", []);
   const [receipt, setReceipt] = useState<Recent>();
@@ -170,6 +178,9 @@ export default function Store() {
         .includes(search.trim().toLowerCase()),
   );
   const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);
+  const tokenCount = selection[0].length;
+  const tokenLabel = tokenCount + (tokenCount === 1 ? " token" : " tokens");
+  const tokenOrder = { selection, refresh, complete: track };
   const total = data.items.reduce(
     (sum, i) => sum + unit(i) * (cart[i.id] || 0),
     0,
@@ -227,7 +238,7 @@ export default function Store() {
           </nav>
           <button className="primary cart-toggle" onClick={() => open("cart")}>
             <ShoppingBag size={19} />
-            {tokenPage ? "Food cart" : "Cart"} <span key={count}>{count}</span>
+            Cart <span key={count + tokenCount}>{count + tokenCount}</span>
           </button>
         </div>
       </header>
@@ -235,7 +246,7 @@ export default function Store() {
         <Notice error={error} />
         {s.announcement && <div className="announcement">{s.announcement}</div>}
         {tokenPage ? (
-          <TokenShop data={data} refresh={refresh} complete={track} />
+          <TokenShop data={data} {...tokenOrder} />
         ) : (
           <>
             <Hero config={s} go={menu} />
@@ -404,16 +415,21 @@ export default function Store() {
         </div>
         {data.demo && <small>Local demo</small>}
       </footer>
-      {!tokenPage && count > 0 && (
+      {!tokenPage && count + tokenCount > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
           <ShoppingBag size={18} />
-          {count} {count === 1 ? "item" : "items"} · {money(total)}
+          {count
+            ? count +
+              (count === 1 ? " item" : " items") +
+              (tokenCount ? " + " + tokenLabel : " · " + money(total))
+            : tokenLabel + " · " + money(tokenPrice * tokenCount)}
           <span>View cart →</span>
         </button>
       )}
       {modal === "cart" && (
         <Cart
           data={data}
+          tokenOrder={tokenOrder}
           cart={cart}
           change={change}
           close={close}
