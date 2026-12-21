@@ -1,0 +1,10 @@
+.local
+.env*
+docs
+tests
+*.log
+server/demo.ts
+server/dev.ts
+server/bootstrap.ts
+.github
+.git

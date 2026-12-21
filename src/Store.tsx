@@ -1,0 +1,438 @@
+import { useState } from "react";
+import { motion } from "framer-motion";
+import {
+  ArrowDown,
+  MapPin,
+  Clock3,
+  Heart,
+  Search,
+  UtensilsCrossed,
+  ShoppingBag,
+  ReceiptText,
+  LayoutGrid,
+  Layers,
+  CookingPot,
+  GlassWater,
+  Soup,
+  Flame,
+  Phone,
+  ShoppingBasket,
+  Tag,
+} from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { money, unit, type Item, type Catalog, type Basket } from "./model";
+import { api, useLive, useSaved } from "./client";
+import { Brand, Modal, Qty, Switch, Notice } from "./ui";
+import { Cart, Track, type Recent } from "./checkout";
+
+const icons = [LayoutGrid, Layers, UtensilsCrossed, Soup, GlassWater, Heart];
+export function FoodLabel({ item }: { item: Item }) {
+  return (
+    <span
+      title={item.veg ? "Vegetarian" : "Non-vegetarian"}
+      className={"food-label " + (item.veg ? "veg" : "")}
+      role="img"
+      aria-label={item.veg ? "Vegetarian" : "Non-vegetarian"}
+    />
+  );
+}
+function Hero({
+  config: s,
+  go,
+}: {
+  config: Catalog["config"];
+  go: () => void;
+}) {
+  return (
+    <section className="hero">
+      <motion.img
+        initial={{ scale: 1.045 }}
+        animate={{ scale: 1 }}
+        transition={{ duration: 1, ease: "easeOut" }}
+        fetchPriority="high"
+        className="hero-bg"
+        alt="Layered Malabar parotta with a bowl of curry on a banana leaf"
+        src="/food/hero.webp"
+      />
+      <motion.div
+        className="hero-body"
+        initial={{ y: 8, opacity: 0.4 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ duration: 0.45 }}
+      >
+        <div className="hero-tag">
+          <Flame size={17} strokeWidth={2.4} fill="currentColor" /> Fresh off
+          the tawa
+        </div>
+        <h1>
+          Hot Parotta.
+          <br />
+          <span>Fresh Taste.</span>
+        </h1>
+        <button onClick={go} className="dark">
+          Order Now <ArrowDown size={18} />
+        </button>
+      </motion.div>
+      <svg
+        className="flourish"
+        aria-hidden="true"
+        viewBox="0 0 120 86"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3 61Q43 84 59 54C79 15 39 11 42 37S87 60 109 12M90 19L112 8L114 31" />
+      </svg>
+      <div className="stamp" aria-hidden="true">
+        <svg viewBox="0 0 112 112">
+          <defs>
+            <path id="top" d="M16 57A40 40 0 0 1 96 57" />
+            <path id="bottom" d="M9 55A47 47 0 0 0 103 55" />
+          </defs>
+          <circle
+            cx="56"
+            cy="56"
+            r="54"
+            fill="#fff4d5"
+            stroke="#42200d"
+            strokeWidth="2"
+          />
+          <circle cx="56" cy="56" r="35" stroke="#42200d" fill="none" />
+          <text>
+            <textPath href="#top" startOffset="50%" textAnchor="middle">
+              HANDMADE
+            </textPath>
+          </text>
+          <text>
+            <textPath href="#bottom" startOffset="50%" textAnchor="middle">
+              WITH LOVE
+            </textPath>
+          </text>
+          <text x="9" y="60">
+            ✦
+          </text>
+          <text x="92" y="60">
+            ✦
+          </text>
+        </svg>
+        <img src="/mark.svg" alt="" />
+      </div>
+      {!s.open && <strong className="closed">Orders paused</strong>}
+    </section>
+  );
+}
+export default function Store() {
+  const { data, error, refresh } = useLive<Catalog>("store", () =>
+    api("catalog"),
+  );
+  const [cart, setCart] = useSaved<Basket>("lp.cart", {});
+  const [saved, setSaved] = useSaved<string[]>("lp.saved", []);
+  const [history, setHistory] = useSaved<Recent[]>("lp.receipts", []);
+  const [receipt, setReceipt] = useState<Recent>();
+  const [category, select] = useState("All Items");
+  const [search, find] = useState("");
+  const [veg, toggle] = useState(false);
+  const [modal, open] = useState("");
+  if (!data)
+    return (
+      <main className="loading">
+        <Brand />
+        <Notice error={error} />
+        {error ? (
+          <button className="primary" onClick={refresh}>
+            Try again
+          </button>
+        ) : (
+          <p>Loading the menu…</p>
+        )}
+      </main>
+    );
+  const s = data.config;
+  const list = data.items.filter(
+    (i) =>
+      !i.addon &&
+      (!veg || i.veg) &&
+      (category === "All Items" ||
+        category === i.category ||
+        (category === "Saved" && saved.includes(i.id))) &&
+      (i.name + " " + i.description)
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
+  const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);
+  const total = data.items.reduce(
+    (sum, i) => sum + unit(i) * (cart[i.id] || 0),
+    0,
+  );
+  const change = (id: string, n: number) =>
+    setCart((prev) => ({ ...prev, [id]: n }));
+  function menu() {
+    document
+      .getElementById("menu")
+      ?.scrollIntoView({
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "instant"
+          : "smooth",
+      });
+  }
+  function track(row?: Recent) {
+    setReceipt(row);
+    if (row)
+      setHistory((prev) =>
+        [row, ...prev.filter((p) => p.id !== row.id)].slice(0, 8),
+      );
+    open("track");
+  }
+  const close = () => open("");
+  return (
+    <>
+      <header className="topbar">
+        <div className="wrap flex items-center justify-between">
+          <Brand logo={s.logo} />
+          <nav>
+            <button className="current" onClick={menu}>
+              <UtensilsCrossed />
+              Menu
+            </button>
+            <button onClick={() => track()}>
+              <ReceiptText />
+              Track Order
+            </button>
+            <button onClick={() => open("stall")}>
+              <MapPin />
+              Stall Info
+            </button>
+          </nav>
+          <button className="primary cart-toggle" onClick={() => open("cart")}>
+            <ShoppingBag size={19} />
+            Cart <span key={count}>{count}</span>
+          </button>
+        </div>
+      </header>
+      <main className="wrap">
+        <Notice error={error} />
+        {s.announcement && <div className="announcement">{s.announcement}</div>}
+        <Hero config={s} go={menu} />
+        {data.campaign.published && (
+          <p className="announcement">
+            Lucky Dip winner · #{data.campaign.winner} · {data.campaign.prize}
+          </p>
+        )}
+        <section id="menu">
+          <div className="menu-head">
+            <h2>
+              Our Menu
+              <svg
+                viewBox="0 0 34 32"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M4 14L8 4M14 19L26 9M19 28L31 26" />
+              </svg>
+            </h2>
+            <div className="tools">
+              <label className="search">
+                <Search size={19} />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => find(e.target.value)}
+                  placeholder="Search menu..."
+                  aria-label="Search menu"
+                />
+              </label>
+              <Switch label="Veg only" value={veg} onChange={toggle} />
+            </div>
+          </div>
+          <div className="categories">
+            {["All Items", ...data.categories, "Saved"].map((name, i) => {
+              const Icon = icons[i] || CookingPot;
+              return (
+                <button
+                  key={name}
+                  aria-pressed={name === category}
+                  onClick={() => select(name)}
+                >
+                  <Icon
+                    size={17}
+                    fill={
+                      name === "Saved" && saved.length ? "currentColor" : "none"
+                    }
+                  />
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="food-grid">
+            {list.map((item, index) => {
+              const liked = saved.includes(item.id);
+              const qty = cart[item.id] || 0;
+              return (
+                <article key={item.id} className="card">
+                  <div className="photo">
+                    <img
+                      src={item.image || "/mark.svg"}
+                      loading={index < 4 ? "eager" : "lazy"}
+                      alt={item.name}
+                    />
+                    {item.badge && (
+                      <span
+                        className={
+                          "badge " + (item.category === "Combos" ? "combo" : "")
+                        }
+                      >
+                        {item.category === "Combos" ? (
+                          <Tag size={14} />
+                        ) : (
+                          <Flame size={14} fill="currentColor" />
+                        )}
+                        {item.badge}
+                      </span>
+                    )}
+                    <button
+                      className="save"
+                      aria-pressed={liked}
+                      aria-label={(liked ? "Unsave " : "Save ") + item.name}
+                      onClick={() =>
+                        setSaved(
+                          liked
+                            ? saved.filter((id) => id !== item.id)
+                            : [...saved, item.id],
+                        )
+                      }
+                    >
+                      <Heart size={18} fill={liked ? "currentColor" : "none"} />
+                    </button>
+                  </div>
+                  <div className="card-body">
+                    <h3>
+                      <FoodLabel item={item} />
+                      {item.name}
+                    </h3>
+                    <p>{item.description}</p>
+                    <div className="row">
+                      <div>
+                        <b className="price">{money(unit(item))}</b>{" "}
+                        {item.discount > 0 && <del>{money(item.price)}</del>}
+                        <div
+                          className={"stock " + (item.stock < 10 ? "low" : "")}
+                        >
+                          {item.stock ? item.stock + " available" : "Sold out"}
+                        </div>
+                      </div>
+                      {item.stock && s.open ? (
+                        <Qty
+                          count={qty}
+                          max={Math.min(item.stock, qty + s.maxQty - count)}
+                          name={item.name}
+                          change={(n) => change(item.id, n)}
+                        />
+                      ) : (
+                        <span className="muted">
+                          {s.open ? "Sold out" : "Paused"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {!list.length && (
+            <div className="empty">
+              <ShoppingBasket />
+              <h3>
+                {category === "Saved" && !saved.length
+                  ? "Save dishes with the heart icon"
+                  : "No matching dishes"}
+              </h3>
+              <button
+                className="link"
+                onClick={() => {
+                  find("");
+                  toggle(false);
+                  select("All Items");
+                }}
+              >
+                Show all items
+              </button>
+            </div>
+          )}
+        </section>
+      </main>
+      <footer className="wrap">
+        <Brand logo={s.logo} />
+        <div className="flex gap-5">
+          <a href="/admin">Staff sign in</a>
+          <a href="/kitchen">Kitchen</a>
+        </div>
+        {data.demo && <small>Local demo</small>}
+      </footer>
+      {count > 0 && (
+        <button className="floating-cart dark" onClick={() => open("cart")}>
+          <ShoppingBag size={18} />
+          {count} {count === 1 ? "item" : "items"} · {money(total)}
+          <span>View cart →</span>
+        </button>
+      )}
+      {modal === "cart" && (
+        <Cart
+          data={data}
+          cart={cart}
+          change={change}
+          close={close}
+          complete={(row) => {
+            setCart({});
+            track(row);
+          }}
+        />
+      )}
+      {modal === "track" && (
+        <Track
+          history={history}
+          current={receipt}
+          select={track}
+          close={close}
+          config={s}
+        />
+      )}
+      {modal === "stall" && (
+        <Modal title="Stall Info" close={close}>
+          <div className="stack info">
+            <Brand logo={s.logo} />
+            <b className={s.open ? "green" : ""}>
+              {s.open ? "Open for orders" : "Ordering paused"}
+            </b>
+            <p>
+              <MapPin />
+              {s.location || "Pickup at LIVE PAROTO"}
+            </p>
+            {s.hours && (
+              <p>
+                <Clock3 />
+                {s.hours}
+              </p>
+            )}
+            {s.contact && (
+              <p>
+                <Phone />
+                {s.contact}
+              </p>
+            )}
+            {s.announcement && <p>{s.announcement}</p>}
+            <div className="qr">
+              <QRCodeSVG value={location.origin} size={148} />
+              <b>Scan to open the menu</b>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

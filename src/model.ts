@@ -1,0 +1,197 @@
+export const methods = {
+  cash: "Cash at stall",
+  upi: "UPI QR",
+  online: "Razorpay",
+};
+export type Method = keyof typeof methods;
+export type Role = "admin" | "cashier" | "kitchen";
+export type Staff = { id: string; email: string; role: Role; active: boolean };
+export const stages = [
+  "Pending payment",
+  "Confirmed",
+  "Preparing",
+  "Ready for pickup",
+  "Completed",
+  "Cancelled",
+] as const;
+export type Stage = (typeof stages)[number];
+export type Payment =
+  "Pending" | "Under verification" | "Paid" | "Failed" | "Refunded";
+export const categories = ["Parottas", "Combos", "Sides", "Drinks"] as const;
+export type Item = {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  price: number;
+  discount: number;
+  stock: number;
+  enabled: boolean;
+  veg: boolean;
+  image: string;
+  badge: string;
+  addon: boolean;
+  position: number;
+};
+export type Config = {
+  logo: string;
+  location: string;
+  hours: string;
+  contact: string;
+  announcement: string;
+  open: boolean;
+  maxQty: number;
+  upiId: string;
+  qr: string;
+  cash: boolean;
+  upi: boolean;
+  online: boolean;
+  pickupRequired: boolean;
+};
+export type Campaign = {
+  id: string;
+  active: boolean;
+  count: number;
+  limit: number;
+  minimum: number;
+  prize: string;
+  drawAt: number;
+  winner: number;
+  published: boolean;
+};
+export type Token = {
+  number: number;
+  state: "Available" | "Reserved" | "Allocated";
+  order?: string;
+  expires?: number;
+};
+export type Catalog = {
+  items: Item[];
+  categories: string[];
+  config: Config;
+  campaign: Campaign;
+  tokens: Token[];
+  demo: boolean;
+};
+export type Line = {
+  id: string;
+  name: string;
+  price: number;
+  qty: number;
+  addon: boolean;
+};
+export type Basket = Record<string, number>;
+export type Hold = {
+  id: string;
+  expires: number;
+  total: number;
+  lines: Line[];
+  tokens: number[];
+  campaign: string;
+};
+export type Order = {
+  id: string;
+  name: string;
+  mobile: string;
+  pickup: string;
+  instructions: string;
+  total: number;
+  lines: Line[];
+  tokens: number[];
+  campaign: string;
+  method: Method;
+  reference: string;
+  proof: boolean;
+  payment: Payment;
+  stage: Stage;
+  created: number;
+  updated: number;
+  paidAt: number;
+  refundedAt: number;
+  collection: string;
+  walkIn: boolean;
+  gateway?: string;
+  tokenExpiry: number;
+  tokensExpired: boolean;
+};
+export type KitchenOrder = Pick<
+  Order,
+  "id" | "pickup" | "instructions" | "lines" | "created" | "stage"
+>;
+export type Expense = {
+  id: string;
+  category: string;
+  amount: number;
+  note: string;
+  created: number;
+};
+export const expenseTypes = [
+  "Ingredients",
+  "Cooking oil",
+  "Gas",
+  "Packaging",
+  "Transportation",
+  "Staff expenses",
+  "Stall expenses",
+  "Promotional prizes",
+  "Miscellaneous expenses",
+] as const;
+export type Entry = {
+  id: string;
+  actor: string;
+  action: string;
+  detail: string;
+  created: number;
+};
+export type Board = Catalog & {
+  me: Staff;
+  staff: Staff[];
+  orders: Order[];
+  expenses: Expense[];
+  logs: Entry[];
+  winners: (Campaign & { created: number })[];
+};
+export const unit = (i: Item) =>
+  Math.round((i.price * (100 - i.discount)) / 100);
+export const money = (n: number) =>
+  "₹" +
+  (n / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: n % 100 ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+export const when = (n: number) =>
+  new Date(n).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  });
+export const dateIST = (n: number) =>
+  new Date(n + 19800000).toISOString().slice(0, 10);
+export const emptyConfig: Config = {
+  logo: "",
+  location: "",
+  hours: "",
+  contact: "",
+  announcement: "",
+  open: false,
+  maxQty: 12,
+  upiId: "",
+  qr: "",
+  cash: true,
+  upi: false,
+  online: false,
+  pickupRequired: false,
+};
+export const emptyCampaign: Campaign = {
+  id: "first",
+  active: false,
+  count: 50,
+  limit: 2,
+  minimum: 0,
+  prize: "",
+  drawAt: 0,
+  winner: 0,
+  published: false,
+};

@@ -1,0 +1,97 @@
+# LIVE PAROTO
+
+**Hot Parotta. Fresh Taste.**
+
+A pickup ordering site for a single stall. Customers order as guests. The kitchen sees confirmed food tickets, quantities, notes and pickup times. Staff verify payments and collection. Lucky Dip is a free, optional extra.
+
+| Route | Audience | What it does |
+| --- | --- | --- |
+| `/` | Customers | Browse, save dishes, pre-order, submit payment details, track and print a receipt |
+| `/admin` | Administrators and cashiers | Process orders, run the stall, manage stock and review finances |
+| `/kitchen` | Kitchen and authorized staff | Prepare and release paid orders |
+| `/api/stall` | Application | Validated Node API, public menu images and authenticated maintenance |
+
+## Run the local demo
+
+Use Node 24 and npm. From the project root run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [the menu](http://127.0.0.1:5173/), [staff dashboard](http://127.0.0.1:5173/admin) and [kitchen](http://127.0.0.1:5173/kitchen). The server listens on loopback. The demo uses local administrator access and fictional menu data. It cannot process real payments. Demo UPI codes contain a warning. Use a unique test reference such as DEMO100001.
+
+The demo persists in the ignored file `.local/demo.json`. For a clean session, stop the server and rename that file or set `LP_EPHEMERAL=1` before launching. The Firestore-backed API deployed to Vercel has no demo fallback. Never expose the development server to a public network.
+
+## Connect a real stall
+
+1. Create a dedicated Firebase project. Enable Firestore in Native mode and Email/Password in Firebase Authentication. Register a web app. Create the first administrator in Authentication and note the UID. Use separate Firebase projects for previews and production.
+2. Deploy the included rules and indexes using `firebase deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID` with an authenticated Firebase CLI. The app's Admin SDK identity needs the project permissions to read Firebase Auth users and read/write stall data. Keep its service account private.
+3. Copy `.env.example` to ignored `.env.local` for local use. Set the public Firebase Web SDK values and server secrets below. Use the same project for both SDKs. Put the single-line service account JSON inside single quotes in the local env file. In Vercel's environment editor enter the JSON value without outer quotes.
+4. Set `ADMIN_UID` locally and run `npm run bootstrap` once. This initializes an empty, closed stall with categories and an authorized administrator. It refuses to overwrite an existing stall. Remove the bootstrap UID afterward. Never run the demo seed against a live project.
+5. Restart `npm run dev`. Sign in at `/admin`. Add menu items, photos, prices, and inventory. Each combo is a separately stocked sellable item. Add paid extras in Add-ons. Set location, contact information, timings, pickup requirements, methods and the order limit in Website settings. Check the merchant QR and turn on ordering. Displayed opening hours are informational. The Accept orders switch controls availability.
+6. Create staff accounts in Firebase Authentication before assigning their emails under Staff. Cashiers handle orders, verification and walk-ins. Kitchen users receive a restricted ticket view. Administrators alone manage staff, expenses, menus, draws and refunds. Deactivate a staff record to remove access. Protect the Firebase console and rotate compromised credentials immediately.
+
+| Variable | Purpose |
+| --- | --- |
+| `LP_MODE=firebase` | Select Firestore for the local Node server. Vercel always uses Firestore |
+| `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Public Web SDK configuration included at build time |
+| `FIREBASE_SERVICE_ACCOUNT` | Server-only Firebase Admin service account JSON |
+| `ADMIN_UID` | Local one-time bootstrap |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Optional matching gateway keys. Only the publishable ID reaches checkout |
+| `CRON_SECRET` | Random server-only bearer secret for Vercel cleanup. Use at least 32 random bytes |
+
+Do not put private credentials in `VITE_*`, source files, screenshots or issue reports. Do not set emulator variables in production.
+
+## Deploy from GitHub to Vercel
+
+Use a private GitHub repository and push the committed project including the lockfile and `.github/workflows/checks.yml`. Import it in Vercel with this directory as the project root, the Vite preset and Node 24. Set production and preview environment variables separately. Add the intended domains to Firebase Auth authorized domains. Redeploy after changing public configuration.
+
+`npm run build` checks TypeScript and builds `dist/`. The Node function in `api/stall.ts` must also be deployed. `vercel.json` supplies staff rewrites, response headers and the daily housekeeping schedule. Locally, `npm run preview` serves a production build alongside the local API. Set `PORT` to change the default port, 5173.
+
+On the final domain, print the menu QR from Website settings and scan it on a phone. Scan the **customer collection QR** under Complete order or enter its eight-digit code. The collection QR is specific to the receipt. The menu QR opens the storefront. Confirm cashier access, guest tracking, device audio, UPI verification and the full collection flow in a staging project before going live.
+
+## Operations and accounting
+
+- The server recalculates prices and discounts in integer paise. A transaction reserves stock and optional numbers for ten minutes. Going back from checkout releases that hold. Order submission is idempotent per checkout key. Receipt access uses a random key for the device or order ID plus the original mobile number. Recent keys and cart selections remain on that browser. Use a private session on shared devices.
+- A pending cash order expires after 30 minutes and returns inventory. Submitted UPI and online orders stay open for reconciliation. Their token holds expire after 30 minutes so late approval cannot claim a reassigned number. Staff must resolve abandoned electronic orders after checking the merchant ledger. Expired holds are reclaimed on active reads and before reservations. The scheduled endpoint also runs during idle periods.
+- Manual UPI requires a unique transaction reference. A screenshot is optional and private. Compare the actual incoming amount and reference in the merchant account before approving. A screenshot never settles an order. Record cash only after receiving it.
+- Razorpay is optional. Set the two server keys, configure capture at the provider, and enable the method. Start with test keys in staging. Checkout verifies the returned signature and fetches the matching captured INR payment server-side. If the buyer closes the page, staff can use **Check Razorpay** to reconcile the provider order. Check the provider before cancelling an unresolved order. There is no automatic refund initiation. Return the full amount through the original payment channel first, then use **Record refund** once.
+- Paid orders move from Confirmed to Preparing to Ready for pickup. Collection checks the code and order state in one transaction. Only unprepared cancellations or refunds return stock. The kitchen sound button needs a tap to enable browser audio.
+- Lucky Dip starts disabled in production. Configure the numbered range, per-order limit, minimum order, prize and earliest draw time in IST. Participation never changes the amount. A draw waits for pending holds to resolve, uses an eligible allocated number, records the pool and winner, then requires a separate publish action. Published campaigns can be replaced with a fresh range.
+- Finance uses Asia/Kolkata time. Gross verified revenue includes payments on their verification dates. Net revenue subtracts refunds on their recording dates. Net profit also subtracts recorded expenses. Average order value divides gross by verified orders. Pending amounts never enter collected revenue. Promotional participation is counted separately from food and paid add-ons.
+
+## Data and access
+
+Firestore writes are server-only. Browser listeners receive opaque change signals and refresh authorized API data. The local demo uses short polling. If a browser loses its listener the application also refreshes periodically. Firebase Admin validates staff ID tokens and active roles. The backend rejects unexpected origins and rate-limits guest checkout and manual lookups.
+
+Domain collections are `users`, `menu_items`, `categories`, `addons`, `orders`, `order_items`, `order_events`, `payments`, `refunds`, `lucky_dip_tokens`, `lucky_dip_campaigns`, `lucky_dip_winners`, `inventory`, `expenses`, `settings` and `audit_logs`. Other collections store holds, receipt keys, transaction references, public photos, private proofs, rate limits and change signals. Empty collections appear on first write. A missing token document within the current range means the number is available.
+
+Size and test the service for your actual event. The admin board reads the stall's order history, expenses and logs for live client-side reports. Archive closed events under an appropriate retention policy before reusing a large database. Monitor Firestore reads, function payloads and latency. Define who can see receipts and when to remove old customer details, screenshots and redundant photos. Keep production data out of development.
+
+## Verification
+
+```sh
+npm run build
+npm test
+npm run test:browser
+npm audit
+```
+
+The Chrome tests start an isolated in-memory API with the built frontend at port 5187. Use a demo build without Firebase environment variables and install Google Chrome locally. The Firestore test skips when there is no emulator. To include it, run the following with a Firebase CLI and a supported Java runtime.
+
+```sh
+firebase emulators:exec --only firestore --project demo-live-paroto "npm test"
+```
+
+The integration suite clears only the named local demo database. It refuses external emulator hosts and live service credentials. The browser suite verifies checkout with and without tokens, staff and kitchen synchronization, photo uploads, pricing, inventory, expenses and report totals. Live merchant transfers, real account provisioning and Vercel deployment require the operator's configured services.
+
+The [food assets](public/food) were generated with the built-in image generation tool. [Photography prompts](docs/photography.md) are included. The typefaces ship locally through Fontsource. Rollup uses its WebAssembly distribution for compatibility with Windows application control.
+
+### Implementation references
+
+- [Firestore transaction semantics](https://firebase.google.com/docs/firestore/manage-data/transactions)
+- [Firebase Admin ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+- [Razorpay Standard Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/)
+- [Razorpay payment lookup](https://razorpay.com/docs/api/payments/fetch-with-id/)

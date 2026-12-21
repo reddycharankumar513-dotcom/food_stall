@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.vercel/
+.firebase/
+*.log
+.local/
+*serviceAccount*.json
+coverage/
+*.tsbuildinfo

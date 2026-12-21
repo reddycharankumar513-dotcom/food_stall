@@ -1,0 +1,28 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "stage", "order": "ASCENDING" },
+        { "fieldPath": "created", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "lucky_dip_tokens",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "campaign", "order": "ASCENDING" },
+        { "fieldPath": "number", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    { "collectionGroup": "photos", "fieldPath": "value", "indexes": [] },
+    { "collectionGroup": "proofs", "fieldPath": "image", "indexes": [] },
+    { "collectionGroup": "menu_items", "fieldPath": "image", "indexes": [] },
+    { "collectionGroup": "addons", "fieldPath": "image", "indexes": [] },
+    { "collectionGroup": "settings", "fieldPath": "logo", "indexes": [] },
+    { "collectionGroup": "settings", "fieldPath": "qr", "indexes": [] }
+  ]
+}

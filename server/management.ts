@@ -1,0 +1,240 @@
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import type {
+  Campaign,
+  Catalog,
+  Entry,
+  Expense,
+  Item,
+  Order,
+  Staff,
+  Token,
+} from "../src/model.js";
+import {
+  audit,
+  campaignPath,
+  check,
+  itemPath,
+  readConfig,
+  setItem,
+  signal,
+} from "./orders.js";
+import type { Db, Tx } from "./store.js";
+import * as v from "./validation.js";
+import { gatewayEnabled } from "./razorpay.js";
+
+// Keep catalog snapshots small. Payment screenshots never use this public path.
+function photo(t: Tx, value: string) {
+  if (!value.startsWith("data:")) return value;
+  const id = createHash("sha256").update(value).digest("hex");
+  t.put("photos/" + id, { value });
+  return "/api/stall?photo=" + id;
+}
+
+export async function catalog(db: Db, staff = false): Promise<Catalog> {
+  const [config, c, food, addons, cats] = await Promise.all([
+    readConfig(db),
+    db.get<Campaign>(campaignPath),
+    db.list<Item>("menu_items"),
+    db.list<Item>("addons"),
+    db.list<{ name: string; position: number }>("categories"),
+  ]);
+  check(c, "Configure the stall first.", 503);
+  const tickets = await db.list<Token>("lucky_dip_tokens", [
+    "campaign",
+    "==",
+    c.id,
+  ]);
+  const tokens = tickets.map(({ number, state, order }) =>
+    staff && order ? { number, state, order } : { number, state },
+  );
+  const items = food
+    .concat(addons)
+    .filter((i) => staff || i.enabled)
+    .sort((a, b) => a.position - b.position);
+  const campaign = staff || c.published ? c : { ...c, winner: 0 };
+  return {
+    items,
+    config,
+    campaign,
+    tokens,
+    categories: cats.sort((a, b) => a.position - b.position).map((i) => i.name),
+    demo: db.demo,
+  };
+}
+export async function board(db: Db, me: Staff, kitchen = false) {
+  const orders = (
+    kitchen || me.role === "kitchen"
+      ? (
+          await Promise.all(
+            ["Confirmed", "Preparing", "Ready for pickup"].map((stage) =>
+              db.list<Order>("orders", ["stage", "==", stage]),
+            ),
+          )
+        ).flat()
+      : await db.list<Order>("orders")
+  ).sort((a, b) => b.created - a.created);
+  if (kitchen || me.role === "kitchen")
+    return {
+      me,
+      orders: orders
+        .filter((o) =>
+          ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
+        )
+        .map(({ id, lines, pickup, instructions, created, stage }) => ({
+          id,
+          lines,
+          pickup,
+          instructions,
+          created,
+          stage,
+        })),
+    };
+  const admin = me.role === "admin";
+  const [data, expenses, logs, staff, winners] = await Promise.all([
+    catalog(db, true),
+    admin ? db.list<Expense>("expenses") : [],
+    admin ? db.list<Entry>("audit_logs") : [],
+    admin ? db.list<Staff>("users") : [],
+    admin ? db.list<Campaign>("lucky_dip_winners") : [],
+  ]);
+  return {
+    ...data,
+    me,
+    orders,
+    expenses,
+    logs: logs.sort((a, b) => b.created - a.created),
+    staff,
+    winners,
+  };
+}
+export async function manage(
+  db: Db,
+  me: Staff,
+  action: string,
+  input: unknown,
+  now: number,
+  resolveUser: (email: string) => Promise<string>,
+) {
+  check(me.role === "admin", "Administrator access required.", 403);
+  const userId =
+    action === "staff" ? await resolveUser(v.staff.parse(input).email) : "";
+  return db.tx(async (t) => {
+    let detail = "";
+    if (action === "saveItem") {
+      const { previousStock, ...item } = v.item.parse(input);
+      const id = item.id || randomUUID();
+      const prior = await t.get<Item>(itemPath(id, item.addon));
+      check(!item.id || prior, "Item removed.");
+      if (
+        prior &&
+        previousStock !== undefined &&
+        previousStock !== prior.stock
+      ) {
+        check(
+          item.stock === previousStock,
+          "Stock has changed. Reopen the item to update stock.",
+        );
+        item.stock = prior.stock;
+      }
+      setItem(t, { ...item, id, image: photo(t, item.image) });
+      detail = item.name + " · " + item.stock + " in stock";
+    } else if (action === "deleteItem") {
+      const { id, addon } = v.itemId.parse(input);
+      const path = itemPath(id, addon);
+      const item = await t.get<Item>(path);
+      check(item, "Item removed.");
+      t.remove(path);
+      t.remove("inventory/" + id);
+      detail = item.name;
+    } else if (action === "settings") {
+      const cfg = v.config.parse(input);
+      check(
+        !cfg.open || cfg.cash || cfg.upi || cfg.online,
+        "Enable a payment method.",
+      );
+      check(
+        !cfg.upi || /^[\w.-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(cfg.upiId),
+        "Enter a valid UPI ID.",
+      );
+      check(
+        !cfg.online || gatewayEnabled(db),
+        "Configure Razorpay server keys first.",
+      );
+      t.put("settings/store", {
+        ...cfg,
+        logo: photo(t, cfg.logo),
+        qr: photo(t, cfg.qr),
+      });
+      detail = cfg.open ? "Ordering open" : "Ordering paused";
+    } else if (action === "expense") {
+      const data = v.expense.parse(input);
+      const id = randomUUID();
+      t.put("expenses/" + id, { ...data, id, created: now });
+      detail = data.category + " ₹" + data.amount / 100;
+    } else if (action === "staff") {
+      const user = v.staff.parse(input);
+      check(userId !== me.id, "Use another admin to change your own role.");
+      t.put("users/" + userId, { ...user, id: userId });
+      detail =
+        user.email + " " + user.role + (user.active ? " enabled" : " disabled");
+    } else if (["campaign", "draw", "publish"].includes(action)) {
+      const c = await t.get<Campaign>(campaignPath);
+      check(c, "Campaign unavailable.");
+      const tickets = await t.list<Token>("lucky_dip_tokens", [
+        "campaign",
+        "==",
+        c.id,
+      ]);
+      if (action === "campaign") {
+        const { reset, ...changes } = v.campaign.parse(input);
+        check(changes.limit <= changes.count, "Limit exceeds token count.");
+        if (reset)
+          check(
+            !tickets.length || c.published,
+            "Publish the current result before starting a new campaign.",
+          );
+        else {
+          check(!c.winner, "Start a new campaign after publishing the result.");
+          check(
+            !tickets.some((t) => t.number > changes.count),
+            "Cannot remove a held or allocated number.",
+          );
+        }
+        const id = reset ? randomUUID() : c.id;
+        t.put(campaignPath, { ...changes, id, winner: 0, published: false });
+        detail = id + " · " + changes.count + " tokens";
+      } else if (action === "draw") {
+        check(
+          !c.winner && c.drawAt <= now,
+          "Draw is scheduled or already complete.",
+        );
+        check(
+          !tickets.some((i) => i.state === "Reserved"),
+          "Resolve pending reservations before drawing.",
+        );
+        const pool = tickets.filter((i) => i.state === "Allocated");
+        check(pool.length, "No allocated tokens yet.");
+        const winner = pool[randomInt(pool.length)].number;
+        const result = { ...c, winner, active: false };
+        t.put(campaignPath, result);
+        t.put("lucky_dip_winners/" + c.id, {
+          ...result,
+          created: now,
+          actor: me.email,
+          eligible: pool.map((p) => p.number),
+        });
+        detail =
+          c.id + " · winner #" + winner + " of " + pool.length + " entries";
+      } else {
+        check(c.winner && !c.published, "Draw a winner first.");
+        const previous = await t.get<Campaign>("lucky_dip_winners/" + c.id);
+        t.put(campaignPath, { ...c, published: true });
+        t.put("lucky_dip_winners/" + c.id, { ...previous, published: true });
+        detail = c.id + " · #" + c.winner;
+      }
+    } else check(false, "Unknown operation.", 400);
+    audit(t, me.email, action, detail, now);
+    if (!["expense", "staff"].includes(action)) signal(t);
+    return { ok: true };
+  });
+}

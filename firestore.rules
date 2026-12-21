@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+   // These documents contain only opaque version strings. All data access goes through Node.
+   match /signals/{topic} {
+     allow get: if topic == "store" || topic.matches("receipt_LP-[0-9]+") ||
+       (topic == "staff" && request.auth != null &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true);
+   }
+   match /{document=**} { allow read, write: if false; }
+ }
+}

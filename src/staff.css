@@ -1,0 +1,221 @@
+.dashboard {
+  display: grid;
+  grid-template-columns: 225px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: #fbf7ef;
+}
+.dashboard aside {
+  padding: 23px 14px;
+  background: white;
+  border-right: 1px solid var(--line);
+}
+.dashboard aside .brand {
+  font-size: 24px;
+  margin: 0 0 25px 7px;
+}
+.dashboard aside img {
+  width: 35px;
+}
+.dashboard nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dashboard nav button {
+  text-align: left;
+  padding: 10px 18px;
+  font-size: 15px;
+  border-radius: 12px;
+  color: #665145;
+}
+.dashboard nav button:hover {
+  background: var(--cream);
+}
+.dashboard nav button[aria-pressed="true"] {
+  background: #ffebdc;
+  color: #b63507;
+}
+.workspace {
+  padding: 28px 3vw;
+  min-width: 0;
+}
+.staff-title {
+  margin-bottom: 25px;
+  flex-wrap: wrap;
+}
+.dashboard .panel,
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 20px;
+  background: white;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.record,
+.toolbar,
+.actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.toolbar {
+  align-items: end;
+}
+.toolbar .control {
+  width: auto;
+  flex: 1;
+  max-width: 290px;
+  min-width: 155px;
+}
+.toolbar .field {
+  max-width: 100%;
+}
+.toolbar .primary,
+.toolbar .secondary {
+  min-height: 43px;
+}
+.metrics,
+.order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 305px), 1fr));
+  gap: 16px;
+}
+.metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.metrics h3 {
+  font-size: 23px;
+  line-height: 1.15;
+  margin-top: 8px;
+}
+.metrics .panel:first-child {
+  background: var(--ink);
+  color: white;
+}
+.metrics .panel:first-child small {
+  color: #ffde9c;
+}
+.record {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
+}
+.record:last-child {
+  border-bottom: none;
+}
+.order-grid article {
+  gap: 11px;
+}
+.order-grid fieldset {
+  margin-top: auto;
+}
+.order-grid h3 {
+  font-size: 22px;
+}
+.status {
+  font-size: 12px;
+  color: #77400d;
+  border-radius: 20px;
+  background: #fff1c5;
+  padding: 6px 12px;
+  font-weight: 800;
+}
+.actions button {
+  background: var(--ink);
+  color: white;
+  border-radius: 13px;
+  padding: 12px 14px;
+  flex: 1;
+}
+.actions .danger {
+  background: #ffeee7;
+  color: #973413;
+}
+.dashboard.kds {
+  display: block;
+}
+.kds .order-line {
+  font-size: 21px;
+  font-weight: 800;
+}
+.kds .actions button {
+  background: #d44209;
+  font-size: 19px;
+  padding: 17px;
+}
+.open-nav,
+.scrim {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .dashboard {
+    display: block;
+  }
+  .dashboard aside {
+    display: none;
+  }
+  .dashboard aside.expanded {
+    display: block;
+    position: fixed;
+    z-index: 7;
+    inset: 0 auto 0 0;
+    overflow: auto;
+  }
+  .open-nav,
+  .scrim {
+    display: grid;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: #331c0c70;
+    z-index: 6;
+  }
+}
+@media (max-width: 700px) {
+  .workspace {
+    padding: 18px 4%;
+  }
+  .dashboard .panel {
+    padding: 15px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .metrics h3 {
+    font-size: 19px;
+  }
+  .staff-title h2 {
+    font-size: 27px;
+  }
+  .toolbar .field {
+    min-width: 130px;
+    flex: 1;
+  }
+  .toolbar .control {
+    min-width: 120px;
+  }
+  .kds .brand {
+    display: none;
+  }
+}
+@media print {
+  .dashboard aside,
+  .staff-title,
+  .toolbar {
+    display: none !important;
+  }
+  .workspace {
+    padding: 0;
+  }
+  .dashboard {
+    display: block;
+  }
+  .workspace:has(dialog) .order-grid,
+  .workspace:not(:has(dialog)) form > *:not(.qr) {
+    display: none !important;
+  }
+}

@@ -1,0 +1,20 @@
+import { lazy, Suspense } from "react";
+import { createRoot } from "react-dom/client";
+import { MotionConfig } from "framer-motion";
+import "@fontsource-variable/dm-sans/index.css";
+import "@fontsource/lilita-one/400.css";
+import "./style.css";
+import Store from "./Store";
+const Staff = lazy(() => import("./Staff"));
+const path = location.pathname;
+createRoot(document.getElementById("root")!).render(
+  <MotionConfig reducedMotion="user">
+    <Suspense fallback={<p className="loading">Loading LIVE PAROTO…</p>}>
+      {/^\/(admin|kitchen)\/?$/.test(path) ? (
+        <Staff kitchen={path.startsWith("/kitchen")} />
+      ) : (
+        <Store />
+      )}
+    </Suspense>
+  </MotionConfig>,
+);
