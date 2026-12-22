@@ -6,6 +6,8 @@ import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
 import {
   methods,
+  hasPaidTokens,
+  foodSubtotal,
   money,
   stages,
   unit,
@@ -36,7 +38,11 @@ export function exportOrders(rows: Order[]) {
       new Date(o.created).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
       o.name,
       o.mobile,
-      o.kind === "tokens" ? "Tokens" : "Food",
+      o.kind === "mixed"
+        ? "Food + tokens"
+        : o.kind === "tokens"
+          ? "Tokens"
+          : "Food",
       o.lines.map((l) => l.qty + " x " + l.name).join(", "),
       o.total / 100,
       o.method,
@@ -97,21 +103,13 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         " " +
         (o.mobile || "") +
         " " +
-        (o.kind === "tokens" ? o.tokens.join(" ") : "")
+        (hasPaidTokens(o) ? o.tokens.join(" ") : "")
       )
         .toLowerCase()
         .includes(search.toLowerCase().trim()) &&
       (!filter || o.stage === filter || o.payment === filter),
   );
   const selectedOrder = data.orders.find((o) => o.id === selected);
-  const tokenOrder = {
-    selection,
-    refresh,
-    complete: (row: { id: string }) => {
-      pick(row.id);
-      open("receipt");
-    },
-  };
   const close = () => {
     if (!busy) {
       open("");
@@ -287,11 +285,12 @@ export default function Operations({ data, page, refresh }: PanelProps) {
                 : when(o.created) + " · " + o.name + " · " + o.mobile}
               {o.walkIn && !kitchen && " · Walk-in"}
             </p>
-            <b>
-              {o.kind === "tokens"
-                ? "Tokens · " + o.tokens.map((n) => "#" + n).join(", ")
-                : "Pickup · " + (o.pickup || "As soon as ready")}
-            </b>
+            {o.kind !== "tokens" && (
+              <b>Pickup · {o.pickup || "As soon as ready"}</b>
+            )}
+            {hasPaidTokens(o) && (
+              <b>Tokens · {o.tokens.map((n) => "#" + n).join(", ")}</b>
+            )}
             <div>
               {o.lines.map((l) => (
                 <p key={l.id} className="order-line">
@@ -396,7 +395,13 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         </Modal>
       )}
       {modal === "tokens" && (
-        <TokenShop data={data} close={close} {...tokenOrder} />
+        <TokenShop
+          data={data}
+          close={close}
+          selection={selection}
+          foodTotal={foodSubtotal(data.items, cart)}
+          review={() => open("tokenCart")}
+        />
       )}
       {modal === "new" && (
         <Modal title="Walk-in order" close={close}>
@@ -415,7 +420,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
                 </div>
               ))}
             <button
-              disabled={!Object.values(cart).some(Boolean)}
+              disabled={
+                !Object.values(cart).some(Boolean) && !selection[0].length
+              }
               className="primary"
               onClick={() => open("cart")}
             >
@@ -424,19 +431,19 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           </div>
         </Modal>
       )}
-      {modal === "cart" && (
+      {(modal === "cart" || modal === "tokenCart") && (
         <Cart
           walkIn
           data={data}
-          tokenOrder={tokenOrder}
+          selection={selection}
+          refresh={refresh}
           cart={cart}
           change={(id, n) => count({ ...cart, [id]: n })}
-          close={() => open("new")}
+          close={() => open(modal === "tokenCart" ? "tokens" : "new")}
           complete={(r) => {
             count({});
             pick(r.id);
             open("receipt");
-            void refresh();
           }}
         />
       )}

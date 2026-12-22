@@ -5,6 +5,8 @@ import {
   expenseTypes,
   tokenNumbers,
   tokenPrice,
+  hasPaidTokens,
+  tokenSubtotal,
   type Board,
   money,
   unit,
@@ -344,7 +346,7 @@ function NumberSales({
   const s = data.tokenSales;
   const numbers = tokenNumbers(s);
   const tickets = new Map(data.numberedTokens.map((t) => [t.number, t]));
-  const sales = data.orders.filter((o) => o.kind === "tokens");
+  const sales = data.orders.filter(hasPaidTokens);
   const verified = sales.filter((o) => o.payment === "Paid");
   const rowStatus = (n: number) =>
     tickets.get(n)?.state === "Allocated"
@@ -370,7 +372,7 @@ function NumberSales({
         </div>
         <label>
           <input name="active" type="checkbox" defaultChecked={s.active} />{" "}
-          Enable separate token sales
+          Enable token sales
         </label>
         <div className="pair">
           <NumberInput
@@ -423,7 +425,7 @@ function NumberSales({
         <div className="row">
           <b>
             Collected after refunds ·{" "}
-            {money(verified.reduce((sum, o) => sum + o.total, 0))}
+            {money(verified.reduce((sum, o) => sum + tokenSubtotal(o), 0))}
           </b>
           <button
             className="secondary"
@@ -453,7 +455,7 @@ function NumberSales({
               {o.name} · #{o.tokens.join(", #")}
             </span>
             <span>
-              {money(o.total)} · {o.payment}
+              {money(tokenSubtotal(o))} · {o.payment}
             </span>
           </div>
         ))}
@@ -489,7 +491,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
   const numbers = tokenNumbers(c);
   const participants = data.orders.filter(
     (o) =>
-      o.kind !== "tokens" &&
+      !hasPaidTokens(o) &&
       o.campaign === c.id &&
       o.tokens.length &&
       !o.tokensExpired &&

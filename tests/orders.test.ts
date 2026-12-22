@@ -55,7 +55,7 @@ const purchase = (tokens: number[]) => ({
   tokens,
   total: tokens.length * 5000,
 });
-test("numbered tokens cost ₹50 each and cannot mix with food or promotions", async () => {
+test("standalone tokens cost ₹50 each and exclude food and promotions", async () => {
   const db = memory();
   await seedDemo(db);
   const data = await catalog(db);
@@ -133,6 +133,138 @@ test("numbered tokens cost ₹50 each and cannot mix with food or promotions", a
       admin,
     ),
   );
+});
+const mixed = () => ({
+  ...purchase([1303, 1400]),
+  kind: "mixed",
+  items: [
+    { id: "item0", qty: 1 },
+    { id: "item9", qty: 1 },
+  ],
+  total: 16000,
+});
+test("one checkout and payment cover food, extras and numbered tokens", async () => {
+  const db = await setup();
+  const request = mixed();
+  const h = await reserve(db, request, now);
+  assert.deepEqual(await reserve(db, request, now), h);
+  assert.equal(h.lines.length, 3);
+  assert.equal(h.total, 16000);
+  await assert.rejects(reserve(db, purchase([1400]), now), /unavailable/);
+  const form = {
+    ...checkout(h.id),
+    method: "upi",
+    reference: "PAYMIXED123",
+    pickup: "16:30",
+    instructions: "Mild",
+  };
+  const o = await place(db, form, now);
+  assert.equal((await place(db, form, now)).id, o.id);
+  assert.equal(o.kind, "mixed");
+  assert.equal(o.total, 16000);
+  assert.deepEqual(o.tokens, [1303, 1400]);
+  assert.equal((await db.list("orders")).length, 1);
+  assert.equal((await db.list("receipts")).length, 1);
+  assert.deepEqual(
+    (await db.list<{ amount: number }>("payments")).map((p) => p.amount),
+    [16000],
+  );
+  assert.deepEqual((await board(db, chef)).orders, []);
+  await expire(db, now + 3600000);
+  await assert.rejects(
+    reserve(db, purchase([1303]), now + 3600000),
+    /unavailable/,
+  );
+  const paid = await updateOrder(
+    db,
+    { id: o.id, op: "approve" },
+    now + 3600000,
+    admin,
+  );
+  assert.equal(paid.stage, "Confirmed");
+  const kitchen = (await board(db, chef)).orders;
+  assert.equal(kitchen.length, 1);
+  assert.equal(kitchen[0].pickup, "16:30");
+  assert.equal(kitchen[0].instructions, "Mild");
+  assert.deepEqual(
+    kitchen[0].lines.map((l) => l.id),
+    ["item0", "item9"],
+  );
+  assert(!Object.hasOwn(kitchen[0], "tokens"));
+  const totals = summary([paid], []);
+  assert.equal(totals.verified, 16000);
+  assert.equal(totals.income.upi, 16000);
+  assert.equal(totals.food, 4000);
+  assert.equal(totals.extras, 2000);
+  assert.equal(totals.tokenSales, 10000);
+  assert.equal(totals.tokensSold, 2);
+  assert.equal(totals.participation, 0);
+  assert.equal((await catalog(db)).tokens.length, 0);
+  assert.equal(
+    (await catalog(db)).numberedTokens.filter((n) => n.state === "Allocated")
+      .length,
+    2,
+  );
+  for (const op of ["start", "ready", "collect"]) {
+    await updateOrder(
+      db,
+      { id: o.id, op, code: o.collection },
+      now + 3600010,
+      chef,
+    );
+  }
+  await assert.rejects(
+    reserve(db, purchase([1400]), now + 3600020),
+    /unavailable/,
+  );
+});
+test("mixed reservations validate the full price and roll back both stock and numbers", async () => {
+  const db = await setup();
+  async function verifyRestored() {
+    const data = await catalog(db);
+    assert.equal(data.items[0].stock, 48);
+    assert.equal(data.items.find((i) => i.id === "item9")!.stock, 40);
+    assert.deepEqual(data.numberedTokens, []);
+  }
+  for (const override of [
+    { total: 6000 },
+    { total: 10000 },
+    { campaign: "first" },
+    { tokens: [] },
+    { tokens: [1303, 1303] },
+    { tokens: [1303, 1401] },
+    { items: [] },
+    { items: [{ id: "item9", qty: 1 }], total: 12000 },
+  ]) {
+    await assert.rejects(reserve(db, { ...mixed(), ...override }, now));
+    await verifyRestored();
+  }
+  const reserved = await reserve(db, purchase([1400]), now);
+  await assert.rejects(reserve(db, mixed(), now), /unavailable/);
+  await release(db, reserved.id, now, true);
+  await verifyRestored();
+  for (const action of ["back", "expiry", "cancel", "refund"]) {
+    const hold = await reserve(db, mixed(), now);
+    if (action === "back") await release(db, hold.id, now, true);
+    else {
+      const order = await place(db, checkout(hold.id), now);
+      const id = order.id;
+      if (action === "expiry") await expire(db, now + 1800001);
+      if (action === "cancel")
+        await updateOrder(db, { id, op: action }, now, admin);
+      if (action === "refund") {
+        await updateOrder(db, { id, op: "approve" }, now, admin);
+        const refund = await updateOrder(
+          db,
+          { id, op: action },
+          now + 1,
+          admin,
+        );
+        assert.equal(summary([refund], []).net, 0);
+      }
+    }
+    await verifyRestored();
+  }
 });
 test("numbered token holds expire, while submitted transfers remain reserved until reviewed", async () => {
   const db = memory();

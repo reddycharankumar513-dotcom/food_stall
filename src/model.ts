@@ -65,6 +65,7 @@ export type Campaign = {
 type TokenRange = Pick<Campaign, "start" | "count">;
 export type TokenSales = TokenRange & { active: boolean; limit: number };
 export const tokenPrice = 5000; // Paise per numbered token
+export const tokenLineId = "numbered-token";
 export const defaultTokenSales: TokenSales = {
   active: true,
   start: 1303,
@@ -99,8 +100,10 @@ export type Line = {
   addon: boolean;
 };
 export type Basket = Record<string, number>;
+// Older food orders may carry free promotional numbers, never paid tokens.
+type OrderKind = "tokens" | "mixed";
 export type Hold = {
-  kind?: "tokens";
+  kind?: OrderKind;
   id: string;
   expires: number;
   total: number;
@@ -109,7 +112,7 @@ export type Hold = {
   campaign: string;
 };
 export type Order = {
-  kind?: "tokens";
+  kind?: OrderKind;
   id: string;
   name: string;
   mobile: string;
@@ -134,6 +137,17 @@ export type Order = {
   tokenExpiry: number;
   tokensExpired: boolean;
 };
+export const hasPaidTokens = (order: Pick<Order, "kind">) =>
+  order.kind === "tokens" || order.kind === "mixed";
+export const foodLines = (order: Pick<Order, "kind" | "lines">) =>
+  hasPaidTokens(order)
+    ? order.lines.filter((line) => line.id !== tokenLineId)
+    : order.lines;
+export function tokenSubtotal(order: Order) {
+  const line =
+    hasPaidTokens(order) && order.lines.find((l) => l.id === tokenLineId);
+  return line ? line.qty * line.price : 0;
+}
 export type KitchenOrder = Pick<
   Order,
   "id" | "pickup" | "instructions" | "lines" | "created" | "stage"
@@ -173,6 +187,11 @@ export type Board = Catalog & {
 };
 export const unit = (i: Item) =>
   Math.round((i.price * (100 - i.discount)) / 100);
+export const foodSubtotal = (items: Item[], cart: Basket) =>
+  items.reduce(
+    (sum, i) => sum + (i.enabled ? unit(i) * (cart[i.id] || 0) : 0),
+    0,
+  );
 export const money = (n: number) =>
   "₹" +
   (n / 100).toLocaleString("en-IN", {

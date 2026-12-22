@@ -1,14 +1,26 @@
 import { ArrowRight, Ticket, X, PlusCircle } from "lucide-react";
 import { money, tokenPrice } from "./model";
 import { Modal, Notice } from "./ui";
-import { Checkout } from "./checkout";
-import { useTokenOrder, type TokenOrderProps } from "./tokenOrder";
+import { tokenOptions, type TokenSelection } from "./tokenOrder";
+import type { Catalog } from "./model";
 import "./tokens.css";
 
-type Props = TokenOrderProps & { close?: () => void };
+type Props = {
+  data: Catalog;
+  selection: TokenSelection;
+  foodTotal: number;
+  review: () => void;
+  close?: () => void;
+};
 
-export function TokenShop({ close, ...props }: Props) {
-  const settings = props.data.tokenSales;
+export function TokenShop({
+  data,
+  selection,
+  foodTotal,
+  review,
+  close,
+}: Props) {
+  const settings = data.tokenSales;
   const {
     selected,
     numbers,
@@ -19,13 +31,8 @@ export function TokenShop({ close, ...props }: Props) {
     full,
     pick,
     clear,
-    busy,
     error,
-    canCheckout,
-    checkout,
-    payment: reservation,
-  } = useTokenOrder(props);
-  const payment = reservation && <Checkout {...reservation} walkIn={!!close} />;
+  } = tokenOptions(data, selection);
   const content = (
     <div className={"token-shop" + (close ? " counter-mode" : "")}>
       <div className="token-heading">
@@ -51,7 +58,7 @@ export function TokenShop({ close, ...props }: Props) {
             </h3>
             <button
               className="link"
-              disabled={busy || full || !canSell || next === undefined}
+              disabled={full || !canSell || next === undefined}
               onClick={() => next !== undefined && pick(next)}
             >
               <PlusCircle size={16} />
@@ -78,10 +85,7 @@ export function TokenShop({ close, ...props }: Props) {
                   aria-pressed={isSelected}
                   title={state === "Allocated" ? "Sold" : state}
                   className={state}
-                  disabled={
-                    busy ||
-                    (!isSelected && (!canSell || blocked.has(n) || full))
-                  }
+                  disabled={!isSelected && (!canSell || blocked.has(n) || full)}
                   onClick={() => pick(n)}
                 >
                   {n}
@@ -94,7 +98,7 @@ export function TokenShop({ close, ...props }: Props) {
           <div className="row">
             <h3>Your tokens</h3>
             {selected.length > 0 && (
-              <button className="link" disabled={busy} onClick={clear}>
+              <button className="link" onClick={clear}>
                 Clear all
               </button>
             )}
@@ -103,7 +107,6 @@ export function TokenShop({ close, ...props }: Props) {
             {selected.length ? (
               selected.map((n) => (
                 <button
-                  disabled={busy}
                   type="button"
                   className={blocked.has(n) ? "low" : ""}
                   key={n}
@@ -124,17 +127,23 @@ export function TokenShop({ close, ...props }: Props) {
             </span>
             <strong>{money(total)}</strong>
           </div>
+          {foodTotal > 0 && (
+            <div className="row">
+              <span>Food in cart</span>
+              <strong>{money(foodTotal)}</strong>
+            </div>
+          )}
           <Notice error={error} />
           <button
             className="primary"
-            onClick={checkout}
-            disabled={!canCheckout}
+            onClick={review}
+            disabled={!canSell || !selected.length || !!error}
           >
             {!canSell
               ? "Sales paused"
               : next === undefined && !selected.length
                 ? "Sold out"
-                : "Checkout"}{" "}
+                : "Review cart · " + money(total + foodTotal)}{" "}
             <ArrowRight size={18} />
           </button>
           <small>Numbers are held for 10 minutes at checkout.</small>
@@ -142,24 +151,11 @@ export function TokenShop({ close, ...props }: Props) {
       </div>
     </div>
   );
-  if (close)
-    return (
-      payment || (
-        <Modal
-          wide
-          title="Sell tokens"
-          close={() => {
-            if (!busy) close();
-          }}
-        >
-          {content}
-        </Modal>
-      )
-    );
-  return (
-    <>
+  return close ? (
+    <Modal wide title="Sell tokens" close={close}>
       {content}
-      {payment}
-    </>
+    </Modal>
+  ) : (
+    content
   );
 }

@@ -228,6 +228,8 @@
   .token-summary .primary {
     grid-column: 2;
     grid-row: 3;
+    padding-inline: 12px;
+    white-space: normal;
   }
   .token-summary .token-chips {
     max-height: 78px;

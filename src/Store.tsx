@@ -22,6 +22,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import {
   money,
+  foodSubtotal,
   tokenPrice,
   unit,
   type Item,
@@ -179,12 +180,9 @@ export default function Store() {
   );
   const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);
   const tokenCount = selection[0].length;
-  const tokenLabel = tokenCount + (tokenCount === 1 ? " token" : " tokens");
-  const tokenOrder = { selection, refresh, complete: track };
-  const total = data.items.reduce(
-    (sum, i) => sum + unit(i) * (cart[i.id] || 0),
-    0,
-  );
+  const foodTotal = foodSubtotal(data.items, cart);
+  const total = foodTotal + tokenPrice * tokenCount;
+  const cartCount = count + tokenCount;
   const change = (id: string, n: number) =>
     setCart((prev) => ({ ...prev, [id]: n }));
   function menu() {
@@ -238,7 +236,7 @@ export default function Store() {
           </nav>
           <button className="primary cart-toggle" onClick={() => open("cart")}>
             <ShoppingBag size={19} />
-            Cart <span key={count + tokenCount}>{count + tokenCount}</span>
+            Cart <span key={cartCount}>{cartCount}</span>
           </button>
         </div>
       </header>
@@ -246,7 +244,12 @@ export default function Store() {
         <Notice error={error} />
         {s.announcement && <div className="announcement">{s.announcement}</div>}
         {tokenPage ? (
-          <TokenShop data={data} {...tokenOrder} />
+          <TokenShop
+            data={data}
+            selection={selection}
+            foodTotal={foodTotal}
+            review={() => open("cart")}
+          />
         ) : (
           <>
             <Hero config={s} go={menu} />
@@ -415,21 +418,26 @@ export default function Store() {
         </div>
         {data.demo && <small>Local demo</small>}
       </footer>
-      {!tokenPage && count + tokenCount > 0 && (
+      {!tokenPage && cartCount > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
           <ShoppingBag size={18} />
+          {cartCount}{" "}
           {count
-            ? count +
-              (count === 1 ? " item" : " items") +
-              (tokenCount ? " + " + tokenLabel : " · " + money(total))
-            : tokenLabel + " · " + money(tokenPrice * tokenCount)}
+            ? cartCount === 1
+              ? "item"
+              : "items"
+            : tokenCount === 1
+              ? "token"
+              : "tokens"}{" "}
+          · {money(total)}
           <span>View cart →</span>
         </button>
       )}
       {modal === "cart" && (
         <Cart
           data={data}
-          tokenOrder={tokenOrder}
+          selection={selection}
+          refresh={refresh}
           cart={cart}
           change={change}
           close={close}

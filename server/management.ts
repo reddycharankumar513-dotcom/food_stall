@@ -1,5 +1,5 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { inTokenRange, menuCategory } from "../src/model.js";
+import { foodLines, inTokenRange, menuCategory } from "../src/model.js";
 import type {
   Campaign,
   Catalog,
@@ -96,13 +96,13 @@ export async function board(db: Db, me: Staff, kitchen = false) {
             o.kind !== "tokens" &&
             ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
         )
-        .map(({ id, lines, pickup, instructions, created, stage }) => ({
-          id,
-          lines,
-          pickup,
-          instructions,
-          created,
-          stage,
+        .map((order) => ({
+          id: order.id,
+          lines: foodLines(order),
+          pickup: order.pickup,
+          instructions: order.instructions,
+          created: order.created,
+          stage: order.stage,
         })),
     };
   const admin = me.role === "admin";
