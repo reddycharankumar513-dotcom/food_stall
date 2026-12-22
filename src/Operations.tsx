@@ -7,6 +7,9 @@ import { Field, Modal, Notice, Qty } from "./ui";
 import {
   methods,
   hasPaidTokens,
+  tokenTitle,
+  tokenLabel,
+  lineLabel,
   foodSubtotal,
   money,
   stages,
@@ -30,7 +33,7 @@ export function exportOrders(rows: Order[]) {
       "Method",
       "Payment",
       "Status",
-      "Tokens",
+      "Token numbers",
       "Reference",
     ],
     ...rows.map((o) => [
@@ -39,11 +42,11 @@ export function exportOrders(rows: Order[]) {
       o.name,
       o.mobile,
       o.kind === "mixed"
-        ? "Food + tokens"
+        ? "Food + " + tokenTitle
         : o.kind === "tokens"
-          ? "Tokens"
+          ? tokenTitle
           : "Food",
-      o.lines.map((l) => l.qty + " x " + l.name).join(", "),
+      o.lines.map((l) => l.qty + " x " + lineLabel(l)).join(", "),
       o.total / 100,
       o.method,
       o.payment,
@@ -256,7 +259,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
               + Walk-in order
             </button>
             <button className="secondary" onClick={() => open("tokens")}>
-              Sell tokens
+              Sell {tokenTitle}
             </button>
             <button className="secondary" onClick={() => exportOrders(orders)}>
               Export CSV
@@ -289,12 +292,15 @@ export default function Operations({ data, page, refresh }: PanelProps) {
               <b>Pickup · {o.pickup || "As soon as ready"}</b>
             )}
             {hasPaidTokens(o) && (
-              <b>Tokens · {o.tokens.map((n) => "#" + n).join(", ")}</b>
+              <b>
+                {tokenLabel(o.tokens.length)} ·{" "}
+                {o.tokens.map((n) => "#" + n).join(", ")}
+              </b>
             )}
             <div>
               {o.lines.map((l) => (
                 <p key={l.id} className="order-line">
-                  {l.qty} × {l.name}
+                  {l.qty} × {lineLabel(l)}
                 </p>
               ))}
             </div>

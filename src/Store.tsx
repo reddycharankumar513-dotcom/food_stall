@@ -23,6 +23,7 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   money,
   foodSubtotal,
+  tokenTitle,
   tokenPrice,
   unit,
   type Item,
@@ -223,7 +224,7 @@ export default function Store() {
               }}
             >
               <Ticket />
-              Tokens
+              {tokenTitle}
             </button>
             <button onClick={() => track()}>
               <ReceiptText />
@@ -421,15 +422,7 @@ export default function Store() {
       {!tokenPage && cartCount > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
           <ShoppingBag size={18} />
-          {cartCount}{" "}
-          {count
-            ? cartCount === 1
-              ? "item"
-              : "items"
-            : tokenCount === 1
-              ? "token"
-              : "tokens"}{" "}
-          · {money(total)}
+          {cartCount} {cartCount === 1 ? "item" : "items"} · {money(total)}
           <span>View cart →</span>
         </button>
       )}

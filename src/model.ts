@@ -66,6 +66,9 @@ type TokenRange = Pick<Campaign, "start" | "count">;
 export type TokenSales = TokenRange & { active: boolean; limit: number };
 export const tokenPrice = 5000; // Paise per numbered token
 export const tokenLineId = "numbered-token";
+export const tokenTitle = "Lucky Dip Tokens";
+export const tokenLabel = (qty: number) =>
+  qty === 1 ? "Lucky Dip Token" : tokenTitle;
 export const defaultTokenSales: TokenSales = {
   active: true,
   start: 1303,
@@ -99,6 +102,9 @@ export type Line = {
   qty: number;
   addon: boolean;
 };
+// Show the current product name on older receipts without rewriting order history.
+export const lineLabel = (line: Line) =>
+  line.id === tokenLineId ? tokenLabel(line.qty) : line.name;
 export type Basket = Record<string, number>;
 // Older food orders may carry free promotional numbers, never paid tokens.
 type OrderKind = "tokens" | "mixed";

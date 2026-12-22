@@ -16,6 +16,7 @@ import {
   foodLines,
   hasPaidTokens,
   tokenLineId,
+  tokenLabel,
   tokenPrice,
   inTokenRange,
   menuCategory,
@@ -190,23 +191,23 @@ export async function reserve(db: Db, input: unknown, now: number) {
     );
     if (kind === "mixed" || kind === "tokens") {
       const sales = await readTokenSales(t);
-      check(sales.active, "Token sales are paused.");
+      check(sales.active, "Lucky Dip Token sales are paused.");
       const qty = b.tokens.length;
       check(
         qty <= sales.limit && new Set(b.tokens).size === qty,
-        "Check the selected token numbers.",
+        "Check the selected Lucky Dip Token numbers.",
       );
       for (const number of b.tokens) {
         const path = salePath(number);
         check(
           inTokenRange(sales, number) && !(await t.get(path)),
-          "Token " + number + " is unavailable. Choose another.",
+          "Lucky Dip Token " + number + " is unavailable. Choose another.",
         );
         t.put(path, { number, owner: b.key, expires, state: "Reserved" });
       }
       lines.push({
         id: tokenLineId,
-        name: qty === 1 ? "Token" : "Tokens",
+        name: tokenLabel(qty),
         qty,
         price: tokenPrice,
         addon: false,

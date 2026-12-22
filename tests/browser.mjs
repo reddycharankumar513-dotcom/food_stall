@@ -96,17 +96,22 @@ try {
   await click(store, "Add Egg Parotta");
   await store.locator(".cart-toggle").click();
   const cart = store.getByRole("dialog", { name: "Your cart" });
-  const tokenRow = cart.getByRole("group", { name: "Tokens" });
-  assert.doesNotMatch(await cart.innerText(), /Lucky Dip/i);
-  assert.match(await tokenRow.innerText(), /Tokens · ₹50 each/);
+  const tokenRow = cart.getByRole("group", { name: "Lucky Dip Tokens" });
+  assert.doesNotMatch(
+    await cart.innerText(),
+    /Lucky Dip · Free|Add Lucky Dip/i,
+  );
+  assert.match(await tokenRow.innerText(), /Lucky Dip Tokens · ₹50 each/);
   assert.match(
     await tokenRow.locator("xpath=preceding-sibling::*[1]").innerText(),
     /Extra Parotta/,
   );
-  assert.ok(await tokenRow.getByLabel("Remove one token").isDisabled());
-  await click(store, "Add one token");
-  await click(store, "Add one token");
-  await click(store, "Remove one token");
+  assert.ok(
+    await tokenRow.getByLabel("Remove one Lucky Dip Token").isDisabled(),
+  );
+  await click(store, "Add one Lucky Dip Token");
+  await click(store, "Add one Lucky Dip Token");
+  await click(store, "Remove one Lucky Dip Token");
   assert.equal(await tokenRow.locator(".qty").innerText(), "1");
   assert.equal(await cart.locator("strong span").innerText(), "₹120");
   assert.equal(
@@ -114,17 +119,20 @@ try {
     1,
   );
   await click(store, "Checkout");
-  await store.getByText("Token numbers · #1303", { exact: true }).waitFor();
+  await store.getByText("Lucky Dip Token · #1303", { exact: true }).waitFor();
   await store.locator("dialog").getByText("1 × Egg Parotta").waitFor();
   await store
     .locator("dialog")
-    .getByText("1 × Token", { exact: true })
+    .getByText("1 × Lucky Dip Token", { exact: true })
     .waitFor();
   await store.getByText("Place order · ₹120", { exact: true }).waitFor();
   await click(store, "Back to cart");
   await cart.getByText("Egg Parotta").waitFor();
   await click(store, "Close");
-  await click(store, "Tokens");
+  await click(store, "Lucky Dip Tokens");
+  await store
+    .getByRole("heading", { name: "Lucky Dip Tokens", exact: true })
+    .waitFor();
   await store.locator(".tokens button").first().waitFor();
   assert.equal(new URL(store.url()).pathname, "/tokens");
   const numbers = Array.from({ length: 98 }, (_, i) => String(1303 + i));
@@ -149,7 +157,7 @@ try {
     .first()
     .waitFor();
   assert.match(await store.locator("dialog").innerText(), /1 × Egg Parotta/);
-  await store.getByText("Token numbers · #1303, #1400").waitFor();
+  await store.getByText("Lucky Dip Tokens · #1303, #1400").waitFor();
   await input(store, "name", "Test Guest");
   await input(store, "mobile", "9000000000");
   await click(store, "UPI QR");
@@ -161,7 +169,7 @@ try {
   assert.equal(id2, "LP-0002");
   const receipt = await store.locator(".receipt .lines").innerText();
   assert.match(receipt, /1 × Egg Parotta/);
-  assert.match(receipt, /2 × Tokens/);
+  assert.match(receipt, /2 × Lucky Dip Tokens/);
   assert.match(receipt, /₹170/);
   await admin
     .locator("article")
@@ -173,7 +181,7 @@ try {
     .filter({ hasText: id2 })
     .getByText("Verify & confirm")
     .click();
-  await store.getByText(/Tokens · Issued · #1303, #1400/).waitFor();
+  await store.getByText(/Lucky Dip Tokens · Issued · #1303, #1400/).waitFor();
   const mixedTicket = kitchen.locator("article").filter({ hasText: id2 });
   await mixedTicket.getByText("1 × Egg Parotta").waitFor();
   assert.doesNotMatch(await mixedTicket.innerText(), /Token|1303|1400|₹/);
@@ -183,34 +191,34 @@ try {
   console.log(
     "Combined food and token payment, UPI receipt and food-only kitchen ticket passed",
   );
-  await click(store, "Add one token");
+  await click(store, "Add one Lucky Dip Token");
   await tokenRow.getByText("#1304", { exact: true }).waitFor();
-  for (let i = 1; i < 10; i++) await click(store, "Add one token");
-  assert.ok(await tokenRow.getByLabel("Add one token").isDisabled());
+  for (let i = 1; i < 10; i++) await click(store, "Add one Lucky Dip Token");
+  assert.ok(await tokenRow.getByLabel("Add one Lucky Dip Token").isDisabled());
   await tokenRow.getByText("#1304–#1313", { exact: true }).waitFor();
   await click(store, "Checkout");
-  await store.getByText("10 × Tokens", { exact: true }).waitFor();
+  await store.getByText("10 × Lucky Dip Tokens", { exact: true }).waitFor();
   assert.doesNotMatch(
     await store.locator("dialog").innerText(),
     /Egg Parotta|Kitchen note|Pickup time/,
   );
-  await store.getByText(/Token numbers · #1304, #1305, .*#1313/).waitFor();
+  await store.getByText(/Lucky Dip Tokens · #1304, #1305, .*#1313/).waitFor();
   await input(store, "name", "Token Customer");
   await input(store, "mobile", "9000000000");
   await click(store, "Place order · ₹500");
   await store
     .locator(".receipt")
-    .getByText(/Tokens · Reserved until/)
+    .getByText(/Lucky Dip Tokens · Reserved until/)
     .waitFor();
   await click(store, "Close");
   await store.locator(".cart-toggle").click();
   await cart.getByText("Your cart is empty").waitFor();
   assert.equal(await tokenRow.locator(".qty").innerText(), "0");
-  await click(store, "Add one token");
+  await click(store, "Add one Lucky Dip Token");
   await click(store, "Checkout");
-  await store.getByText("Token numbers · #1314", { exact: true }).waitFor();
+  await store.getByText("Lucky Dip Token · #1314", { exact: true }).waitFor();
   await click(store, "Back to cart");
-  await click(store, "Remove one token");
+  await click(store, "Remove one Lucky Dip Token");
   await cart.getByText("Your cart is empty").waitFor();
   console.log("Token-only checkout, quantity limits and availability passed");
   // Load the released numbers before the next walk-in, independent of polling.
@@ -219,15 +227,18 @@ try {
   await click(admin, "+ Walk-in order");
   await click(admin, "Add Classic Parotta");
   await click(admin, "Review cart");
-  await click(admin, "Add one token");
+  await click(admin, "Add one Lucky Dip Token");
   await click(admin, "Checkout");
-  await admin.getByText("Token numbers · #1314", { exact: true }).waitFor();
+  await admin.getByText("Lucky Dip Token · #1314", { exact: true }).waitFor();
   await admin.getByText("Place order · ₹90", { exact: true }).waitFor();
   await click(admin, "Back to cart");
-  await click(admin, "Remove one token");
+  await click(admin, "Remove one Lucky Dip Token");
   await click(admin, "Close");
   await click(admin, "Close");
-  await click(admin, "Tokens");
+  await click(admin, "Lucky Dip Tokens");
+  await admin
+    .getByRole("heading", { name: "Lucky Dip Tokens · ₹50 each" })
+    .waitFor();
   await admin.locator(".tokens span").first().waitFor();
   await admin.getByText("Collected after refunds · ₹100").waitFor();
   assert.deepEqual(

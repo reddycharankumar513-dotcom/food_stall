@@ -2,7 +2,7 @@ import { useEffect, useState, lazy, Suspense, type FormEvent } from "react";
 import { ArrowLeft, ChefHat, LogOut, PanelLeft, RefreshCw } from "lucide-react";
 import { api, connected, useLive, useTask } from "./client";
 import { Brand, Field, Notice } from "./ui";
-import type { Board } from "./model";
+import { tokenTitle, type Board } from "./model";
 import "./staff.css";
 const Operations = lazy(() => import("./Operations"));
 const Settings = lazy(() => import("./Settings"));
@@ -17,7 +17,7 @@ const pages = [
   "Live orders",
   "Food items",
   "Add-ons",
-  "Tokens",
+  tokenTitle,
   "Inventory",
   "Payments",
   "Revenue",

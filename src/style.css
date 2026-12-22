@@ -837,6 +837,12 @@ legend {
     margin: 10px 0 18px;
   }
 }
+@media (min-width: 651px) and (max-width: 1100px) {
+  .topbar nav {
+    position: static;
+    transform: none;
+  }
+}
 @media (max-width: 960px) {
   .topbar > .wrap {
     height: 70px;
@@ -851,7 +857,6 @@ legend {
   .topbar nav {
     gap: 17px;
     font-size: 14px;
-    left: 53%;
   }
   .topbar nav button svg {
     display: none;
@@ -893,7 +898,6 @@ legend {
   .topbar nav {
     gap: 10px;
     font-size: 13px;
-    left: 54%;
   }
   .topbar .brand {
     font-size: 21px;
@@ -1126,7 +1130,7 @@ legend {
     margin-left: auto;
   }
 }
-@media (max-width: 390px) {
+@media (max-width: 420px) {
   .topbar nav button {
     gap: 3px;
     font-size: 12px;
@@ -1135,7 +1139,7 @@ legend {
     width: 14px;
   }
 }
-@media (max-width: 349px) {
+@media (max-width: 369px) {
   .topbar .brand {
     font-size: 20px;
   }

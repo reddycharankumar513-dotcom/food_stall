@@ -1,8 +1,7 @@
 import { ArrowRight, Ticket, X, PlusCircle } from "lucide-react";
-import { money, tokenPrice } from "./model";
+import { money, tokenPrice, tokenTitle, type Catalog } from "./model";
 import { Modal, Notice } from "./ui";
 import { tokenOptions, type TokenSelection } from "./tokenOrder";
-import type { Catalog } from "./model";
 import "./tokens.css";
 
 type Props = {
@@ -37,7 +36,7 @@ export function TokenShop({
     <div className={"token-shop" + (close ? " counter-mode" : "")}>
       <div className="token-heading">
         <div>
-          {!close && <h1>Choose your tokens</h1>}
+          {!close && <h1>{tokenTitle}</h1>}
           <p>
             Pick up to {settings.limit} numbers per order. No food purchase
             needed.
@@ -73,7 +72,7 @@ export function TokenShop({
               </small>
             ))}
           </div>
-          <div className="tokens" aria-label="Numbered tokens">
+          <div className="tokens" aria-label={tokenTitle}>
             {numbers.map((n) => {
               const isSelected = selected.includes(n);
               const state =
@@ -94,9 +93,9 @@ export function TokenShop({
             })}
           </div>
         </div>
-        <section className="token-summary" aria-label="Token order">
+        <section className="token-summary" aria-label="Lucky Dip Token order">
           <div className="row">
-            <h3>Your tokens</h3>
+            <h3>Your {tokenTitle}</h3>
             {selected.length > 0 && (
               <button className="link" onClick={clear}>
                 Clear all
@@ -111,7 +110,7 @@ export function TokenShop({
                   className={blocked.has(n) ? "low" : ""}
                   key={n}
                   onClick={() => pick(n)}
-                  aria-label={"Remove token " + n}
+                  aria-label={"Remove Lucky Dip Token " + n}
                 >
                   #{n}
                   <X size={14} />
@@ -152,7 +151,7 @@ export function TokenShop({
     </div>
   );
   return close ? (
-    <Modal wide title="Sell tokens" close={close}>
+    <Modal wide title={"Sell " + tokenTitle} close={close}>
       {content}
     </Modal>
   ) : (

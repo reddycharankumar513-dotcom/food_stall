@@ -78,6 +78,7 @@ test("standalone tokens cost ₹50 each and exclude food and promotions", async 
   }
   const h = await reserve(db, purchase([1303, 1400]), now);
   assert.equal(h.total, 10000);
+  assert.equal(h.lines[0].name, "Lucky Dip Tokens");
   assert.equal(h.lines[0].price, 5000);
   assert.equal((await catalog(db)).items[0].stock, 48);
   const o = await place(db, checkout(h.id), now);
@@ -270,6 +271,7 @@ test("numbered token holds expire, while submitted transfers remain reserved unt
   const db = memory();
   await seedDemo(db);
   const t = await reserve(db, purchase([1303]), now);
+  assert.equal(t.lines[0].name, "Lucky Dip Token");
   await assert.rejects(reserve(db, purchase([1303]), now), /unavailable/);
   await expire(db, now + 600001);
   await assert.rejects(place(db, checkout(t.id), now + 600001));

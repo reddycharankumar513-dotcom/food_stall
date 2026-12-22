@@ -5,6 +5,7 @@ import {
   expenseTypes,
   tokenNumbers,
   tokenPrice,
+  tokenTitle,
   hasPaidTokens,
   tokenSubtotal,
   type Board,
@@ -365,14 +366,16 @@ function NumberSales({
     <div className="stack token-sale-admin">
       <form className="panel stack" onSubmit={submit}>
         <div className="row">
-          <h3>Numbered tokens · {money(tokenPrice)} each</h3>
+          <h3>
+            {tokenTitle} · {money(tokenPrice)} each
+          </h3>
           <a className="link" href="/tokens">
-            Open token page
+            Open shop
           </a>
         </div>
         <label>
           <input name="active" type="checkbox" defaultChecked={s.active} />{" "}
-          Enable token sales
+          Enable Lucky Dip Token sales
         </label>
         <div className="pair">
           <NumberInput
@@ -422,7 +425,7 @@ function NumberSales({
             </span>
           ))}
         </div>
-        <div className="row">
+        <div className="row flex-wrap">
           <b>
             Collected after refunds ·{" "}
             {money(verified.reduce((sum, o) => sum + tokenSubtotal(o), 0))}
@@ -430,7 +433,7 @@ function NumberSales({
           <button
             className="secondary"
             onClick={() =>
-              csv("numbered tokens", [
+              csv(tokenTitle, [
                 ["Number", "State", "Order", "Price INR"],
                 ...numbers.map((n) => [
                   n,
@@ -441,13 +444,15 @@ function NumberSales({
               ])
             }
           >
-            Export tokens
+            Export {tokenTitle}
           </button>
         </div>
       </section>
       <section className="panel stack">
-        <h3>Token orders</h3>
-        {sales.length === 0 && <p className="muted">No token orders yet.</p>}
+        <h3>Lucky Dip Token orders</h3>
+        {sales.length === 0 && (
+          <p className="muted">No Lucky Dip Token orders yet.</p>
+        )}
         {sales.map((o) => (
           <div className="record" key={o.id}>
             <b>{o.id}</b>
@@ -522,10 +527,10 @@ export default function Settings({ page, data, refresh }: PanelProps) {
           {success}
         </div>
       )}
-      {page === "Tokens" && (
+      {page === tokenTitle && (
         <NumberSales key={revision} data={data} busy={busy} save={save} />
       )}
-      {!["Website settings", "Lucky Dip", "Tokens"].includes(page) && (
+      {!["Website settings", "Lucky Dip", tokenTitle].includes(page) && (
         <div className="toolbar">
           <input
             className="control"

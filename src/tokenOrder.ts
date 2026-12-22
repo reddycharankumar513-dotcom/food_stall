@@ -17,9 +17,9 @@ export function tokenOptions(
   const full = selected.length >= settings.limit;
   const warning =
     conflict !== undefined
-      ? "Token #" + conflict + " is unavailable. Remove it to continue."
+      ? "Lucky Dip Token #" + conflict + " is unavailable. Remove it to continue."
       : selected.length > settings.limit
-        ? "Choose up to " + settings.limit + " tokens."
+        ? "Choose up to " + settings.limit + " Lucky Dip Tokens."
         : "";
 
   function pick(n: number) {

@@ -14,6 +14,9 @@ import {
   methods,
   foodSubtotal,
   hasPaidTokens,
+  lineLabel,
+  tokenTitle,
+  tokenLabel,
   money,
   stages,
   tokenNumbers,
@@ -57,7 +60,7 @@ function Lines({ lines, total }: { lines: Line[]; total: number }) {
       {lines.map((l) => (
         <p className="row" key={l.id}>
           <span>
-            {l.qty} × {l.name}
+            {l.qty} × {lineLabel(l)}
           </span>
           <b>{money(l.qty * l.price)}</b>
         </p>
@@ -87,11 +90,11 @@ function CartTokenRow({
   else if (qty) detail = selected.map((n) => "#" + n).join(", ");
 
   return (
-    <fieldset className="soft stack min-w-0" aria-label="Tokens">
+    <fieldset className="soft stack min-w-0" aria-label={tokenTitle}>
       <div className="row">
         <div>
           <b>
-            Tokens ·{" "}
+            {tokenTitle} ·{" "}
             <span className="whitespace-nowrap">
               {qty > 0 ? money(sale.total) : money(tokenPrice) + " each"}
             </span>
@@ -101,7 +104,7 @@ function CartTokenRow({
           </small>
         </div>
         <Qty
-          name="token"
+          name={tokenLabel(1)}
           showZero
           count={qty}
           max={canSell && next !== undefined ? limit : 0}
@@ -414,7 +417,7 @@ export function Checkout({
     }).toString();
   return (
     <Modal
-      title={sale ? "Token checkout" : "Checkout"}
+      title={sale ? tokenTitle : "Checkout"}
       close={() => {
         if (!busy) back();
       }}
@@ -432,8 +435,10 @@ export function Checkout({
         <Lines lines={hold.lines} total={hold.total} />
         {!!hold.tokens.length && (
           <p>
-            {hasPaidTokens(hold) ? "Token numbers" : "Free Lucky Dip"} ·{" "}
-            {hold.tokens.map((n) => "#" + n).join(", ")}
+            {hasPaidTokens(hold)
+              ? tokenLabel(hold.tokens.length)
+              : "Free Lucky Dip"}{" "}
+            · {hold.tokens.map((n) => "#" + n).join(", ")}
           </p>
         )}
         <div className="pair">
@@ -597,7 +602,7 @@ export function Receipt({
       {!!o.tokens.length && (
         <div className="hint">
           {sale ? <Ticket size={18} /> : <Gift size={18} />}
-          {sale ? "Tokens" : "Lucky Dip"} ·{" "}
+          {sale ? tokenLabel(o.tokens.length) : "Free Lucky Dip"} ·{" "}
           {o.tokensExpired ||
           o.stage === "Cancelled" ||
           o.payment === "Refunded"
