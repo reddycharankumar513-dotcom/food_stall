@@ -1,5 +1,10 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
-import { foodLines, inTokenRange, menuCategory } from "../src/model.js";
+import {
+  foodLines,
+  inTokenRange,
+  menuCategory,
+  itemLabel,
+} from "../src/model.js";
 import type {
   Campaign,
   Catalog,
@@ -71,7 +76,11 @@ export async function catalog(db: Db, staff = false): Promise<Catalog> {
     categories: cats
       .sort((a, b) => a.position - b.position)
       .map((i) => i.name)
-      .filter(menuCategory),
+      .filter(
+        (name) =>
+          menuCategory(name) &&
+          items.some((i) => !i.addon && i.category === name),
+      ),
     demo: db.demo,
   };
 }
@@ -153,7 +162,7 @@ export async function manage(
         item.stock = prior.stock;
       }
       setItem(t, { ...item, id, image: photo(t, item.image) });
-      detail = item.name + " · " + item.stock + " in stock";
+      detail = itemLabel(item) + " · " + item.stock + " in stock";
     } else if (action === "deleteItem") {
       const { id, addon } = v.itemId.parse(input);
       const path = itemPath(id, addon);
@@ -161,7 +170,7 @@ export async function manage(
       check(item, "Item removed.");
       t.remove(path);
       t.remove("inventory/" + id);
-      detail = item.name;
+      detail = itemLabel(item);
     } else if (action === "settings") {
       const cfg = v.config.parse(input);
       check(

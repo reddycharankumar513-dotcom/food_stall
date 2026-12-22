@@ -23,6 +23,8 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   money,
   foodSubtotal,
+  curryLabel,
+  itemLabel,
   tokenTitle,
   tokenPrice,
   unit,
@@ -139,6 +141,25 @@ function Hero({
     </section>
   );
 }
+// Keep each curry orderable by its own ID while sharing a dish photo and title.
+function groupDishes(items: Item[]) {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = item.curry
+      ? JSON.stringify([
+          item.category,
+          item.name,
+          item.image,
+          item.description,
+          item.badge,
+        ])
+      : item.id;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.values()];
+}
 export default function Store() {
   const tokenPage = /^\/tokens\/?$/.test(location.pathname);
   const { data, error, refresh } = useLive<Catalog>("store", () =>
@@ -168,17 +189,27 @@ export default function Store() {
       </main>
     );
   const s = data.config;
-  const list = data.items.filter(
-    (i) =>
-      !i.addon &&
-      (!veg || i.veg) &&
-      (category === "All Items" ||
-        category === i.category ||
-        (category === "Saved" && saved.includes(i.id))) &&
-      (i.name + " " + i.description)
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-  );
+  const query = search
+    .trim()
+    .toLowerCase()
+    .replace(/\b(?:nv|non[- ]?veg)\b/g, "non-veg");
+  const vegQuery = /\bveg\b/.test(query.replaceAll("non-veg", ""));
+  const list = groupDishes(data.items.filter((i) => !i.addon))
+    .map((items) => ({
+      item: items[0],
+      choices: items.filter(
+        (i) =>
+          (!(veg || vegQuery) || i.veg) &&
+          (itemLabel(i) + " " + i.description).toLowerCase().includes(query),
+      ),
+    }))
+    .filter(
+      ({ item, choices }) =>
+        choices.length > 0 &&
+        (category === "All Items" ||
+          category === item.category ||
+          (category === "Saved" && saved.includes(item.id))),
+    );
   const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);
   const tokenCount = selection[0].length;
   const foodTotal = foodSubtotal(data.items, cart);
@@ -312,9 +343,8 @@ export default function Store() {
                 })}
               </div>
               <div className="food-grid">
-                {list.map((item, index) => {
+                {list.map(({ item, choices }, index) => {
                   const liked = saved.includes(item.id);
-                  const qty = cart[item.id] || 0;
                   return (
                     <article key={item.id} className="card">
                       <div className="photo">
@@ -358,30 +388,47 @@ export default function Store() {
                       </div>
                       <div className="card-body">
                         <h3>
-                          <FoodLabel item={item} />
+                          {!item.curry && <FoodLabel item={item} />}
                           {item.name}
                         </h3>
                         <p>{item.description}</p>
-                        <div className="row">
-                          <div>
-                            <b className="price">{money(unit(item))}</b>{" "}
-                            {item.discount > 0 && (
-                              <del>{money(item.price)}</del>
-                            )}
-                          </div>
-                          {item.stock && s.open ? (
-                            <Qty
-                              count={qty}
-                              max={Math.min(item.stock, qty + s.maxQty - count)}
-                              name={item.name}
-                              change={(n) => change(item.id, n)}
-                            />
-                          ) : (
-                            <span className="muted">
-                              {s.open ? "Sold out" : "Paused"}
-                            </span>
-                          )}
-                        </div>
+                        {choices.map((choice) => {
+                          const qty = cart[choice.id] || 0;
+                          return (
+                            <div
+                              className={choice.curry ? "curry-choice" : "row"}
+                              key={choice.id}
+                            >
+                              {choice.curry && (
+                                <span className="curry-name">
+                                  <FoodLabel item={choice} />
+                                  {curryLabel(choice)}
+                                </span>
+                              )}
+                              <div>
+                                <b className="price">{money(unit(choice))}</b>{" "}
+                                {choice.discount > 0 && (
+                                  <del>{money(choice.price)}</del>
+                                )}
+                              </div>
+                              {choice.stock && s.open ? (
+                                <Qty
+                                  count={qty}
+                                  max={Math.min(
+                                    choice.stock,
+                                    qty + s.maxQty - count,
+                                  )}
+                                  name={itemLabel(choice)}
+                                  change={(n) => change(choice.id, n)}
+                                />
+                              ) : (
+                                <span className="muted">
+                                  {s.open ? "Sold out" : "Paused"}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </article>
                   );

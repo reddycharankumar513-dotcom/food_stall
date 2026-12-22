@@ -26,8 +26,8 @@ const basket = (tokens: number[] = []) => ({
   key: randomUUID(),
   campaign: "first",
   tokens,
-  total: 4000,
-  items: [{ id: "item0", qty: 1 }],
+  total: 6900,
+  items: [{ id: "bun-veg", qty: 1 }],
 });
 const checkout = (key: string) => ({
   key,
@@ -55,6 +55,89 @@ const purchase = (tokens: number[]) => ({
   tokens,
   total: tokens.length * 5000,
 });
+test("all four dishes offer both curries with independent prices and stock", async () => {
+  const db = memory();
+  await seedDemo(db);
+  const data = await catalog(db);
+  const dishes = data.items.filter((i) => !i.addon);
+  assert.deepEqual(data.categories, ["Parottas"]);
+  assert.deepEqual(
+    dishes.map((i) => [i.name, i.veg, i.price]),
+    [
+      ["Bun Parotta", true, 6900],
+      ["Bun Parotta", false, 7900],
+      ["Killi Parotta", true, 19900],
+      ["Killi Parotta", false, 19900],
+      ["Kuthu Parotta", true, 14900],
+      ["Kuthu Parotta", false, 14900],
+      ["Nool Poratta", true, 12900],
+      ["Nool Poratta", false, 12900],
+    ],
+  );
+  assert.equal(new Set(dishes.map((i) => i.id)).size, 8);
+  const items = dishes.map((i) => ({ id: i.id, qty: 1 }));
+  await assert.rejects(
+    reserve(db, { ...basket(), items: [items[1]] }, now),
+    /Prices changed/,
+  );
+  const hold = await reserve(db, { ...basket(), items, total: 110200 }, now);
+  const order = await place(db, checkout(hold.id), now);
+  await updateOrder(db, { id: order.id, op: "approve" }, now, admin);
+  const kitchen = (await board(db, chef)).orders[0];
+  assert.deepEqual(
+    kitchen.lines.map((l) => l.name),
+    dishes.map((i) => i.name + (i.veg ? " · Veg Curry" : " · Non-Veg Curry")),
+  );
+  const first = dishes[0];
+  await manage(
+    db,
+    admin,
+    "saveItem",
+    { ...first, stock: 0, price: 7200 },
+    now,
+    async () => "",
+  );
+  await seedDemo(db);
+  const updated = await catalog(db);
+  assert.equal(updated.items[0].price, 7200);
+  assert.equal(updated.items[0].stock, 0);
+  assert.equal(updated.items[0].curry, true);
+  assert.equal(updated.items[1].stock, 47);
+  assert.equal(updated.items[1].price, 7900);
+});
+test("previous demo menu is hidden once, preserving the extra, receipts and settings", async () => {
+  const db = memory();
+  await seedDemo(db);
+  const sample = (await catalog(db)).items[0];
+  await db.tx(async (t) => {
+    t.remove("settings/menu_version");
+    t.put("menu_items/item1", { ...sample, id: "item1", name: "Old menu" });
+    t.put("receipts/sample", { order: "LP-0001" });
+    t.put("settings/token_sales", {
+      active: true,
+      start: 1303,
+      count: 98,
+      limit: 7,
+    });
+    t.put("addons/item9", {
+      ...sample,
+      id: "item9",
+      addon: true,
+      price: 2500,
+      stock: 4,
+    });
+  });
+  await seedDemo(db);
+  const data = await catalog(db);
+  assert.equal(data.items.filter((i) => !i.addon).length, 8);
+  assert.equal(data.items.find((i) => i.addon)?.price, 2500);
+  assert.equal(data.tokenSales.limit, 7);
+  assert.deepEqual(await db.get("receipts/sample"), { order: "LP-0001" });
+  assert.equal(
+    (await catalog(db, true)).items.find((i) => i.id === "item1")?.enabled,
+    false,
+  );
+});
 test("standalone tokens cost ₹50 each and exclude food and promotions", async () => {
   const db = memory();
   await seedDemo(db);
@@ -70,7 +153,7 @@ test("standalone tokens cost ₹50 each and exclude food and promotions", async 
     purchase([1401]),
     purchase([1303, 1303]),
     { ...purchase([1303]), total: 0 },
-    { ...purchase([1303]), items: [{ id: "item0", qty: 1 }] },
+    { ...purchase([1303]), items: [{ id: "bun-veg", qty: 1 }] },
     { ...purchase([1303]), campaign: "first" },
     basket([1303]),
   ]) {
@@ -139,10 +222,10 @@ const mixed = () => ({
   ...purchase([1303, 1400]),
   kind: "mixed",
   items: [
-    { id: "item0", qty: 1 },
+    { id: "bun-veg", qty: 1 },
     { id: "item9", qty: 1 },
   ],
-  total: 16000,
+  total: 18900,
 });
 test("one checkout and payment cover food, extras and numbered tokens", async () => {
   const db = await setup();
@@ -150,7 +233,7 @@ test("one checkout and payment cover food, extras and numbered tokens", async ()
   const h = await reserve(db, request, now);
   assert.deepEqual(await reserve(db, request, now), h);
   assert.equal(h.lines.length, 3);
-  assert.equal(h.total, 16000);
+  assert.equal(h.total, 18900);
   await assert.rejects(reserve(db, purchase([1400]), now), /unavailable/);
   const form = {
     ...checkout(h.id),
@@ -162,13 +245,13 @@ test("one checkout and payment cover food, extras and numbered tokens", async ()
   const o = await place(db, form, now);
   assert.equal((await place(db, form, now)).id, o.id);
   assert.equal(o.kind, "mixed");
-  assert.equal(o.total, 16000);
+  assert.equal(o.total, 18900);
   assert.deepEqual(o.tokens, [1303, 1400]);
   assert.equal((await db.list("orders")).length, 1);
   assert.equal((await db.list("receipts")).length, 1);
   assert.deepEqual(
     (await db.list<{ amount: number }>("payments")).map((p) => p.amount),
-    [16000],
+    [18900],
   );
   assert.deepEqual((await board(db, chef)).orders, []);
   await expire(db, now + 3600000);
@@ -189,13 +272,13 @@ test("one checkout and payment cover food, extras and numbered tokens", async ()
   assert.equal(kitchen[0].instructions, "Mild");
   assert.deepEqual(
     kitchen[0].lines.map((l) => l.id),
-    ["item0", "item9"],
+    ["bun-veg", "item9"],
   );
   assert(!Object.hasOwn(kitchen[0], "tokens"));
   const totals = summary([paid], []);
-  assert.equal(totals.verified, 16000);
-  assert.equal(totals.income.upi, 16000);
-  assert.equal(totals.food, 4000);
+  assert.equal(totals.verified, 18900);
+  assert.equal(totals.income.upi, 18900);
+  assert.equal(totals.food, 6900);
   assert.equal(totals.extras, 2000);
   assert.equal(totals.tokenSales, 10000);
   assert.equal(totals.tokensSold, 2);
@@ -228,7 +311,7 @@ test("mixed reservations validate the full price and roll back both stock and nu
     assert.deepEqual(data.numberedTokens, []);
   }
   for (const override of [
-    { total: 6000 },
+    { total: 8900 },
     { total: 10000 },
     { campaign: "first" },
     { tokens: [] },
@@ -411,7 +494,7 @@ test("only four orders of twelve can take forty-eight items", async () => {
     Array.from({ length: 7 }, () =>
       reserve(
         db,
-        { ...basket(), items: [{ id: "item0", qty: 12 }], total: 48000 },
+        { ...basket(), items: [{ id: "bun-veg", qty: 12 }], total: 82800 },
         now,
       ),
     ),
@@ -425,7 +508,7 @@ test("reject duplicate items, forged prices, promotions and invalid quantities",
   for (const x of [
     { total: 1 },
     { items: [...b.items, ...b.items] },
-    { items: [{ id: "item0", qty: -1 }] },
+    { items: [{ id: "bun-veg", qty: -1 }] },
     { tokens: [1304, 1304] },
     { tokens: [1303, 1304, 1305] },
     { tokens: [51] },
@@ -521,10 +604,10 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
     {
       ...basket([1304]),
       items: [
-        { id: "item0", qty: 1 },
+        { id: "bun-veg", qty: 1 },
         { id: "item9", qty: 2 },
       ],
-      total: 8000,
+      total: 10900,
     },
     now,
   );
@@ -536,11 +619,11 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
     { category: "Gas", amount: 500, id: "1", created: now, note: "" },
   ];
   const s = summary([r], costs, now, tomorrow);
-  assert.equal(s.food, 4000);
+  assert.equal(s.food, 6900);
   assert.equal(s.extras, 4000);
-  assert.equal(s.profit, 7500);
+  assert.equal(s.profit, 10400);
   assert.equal(summary([r], costs).profit, -500);
-  assert.equal(summary([r], costs, tomorrow).net, -8000);
+  assert.equal(summary([r], costs, tomorrow).net, -10900);
   assert.equal(series([r], costs, now, Infinity, "Daily").length, 2);
   await assert.rejects(() =>
     updateOrder(db, { id: o.id, op: "refund" }, tomorrow, admin),
@@ -569,7 +652,7 @@ test("gateway requires matching capture, order, INR, full amount and no refund",
     currency: "INR",
     status: "captured",
     captured: true,
-    amount: 4000,
+    amount: 6900,
     amount_refunded: 0,
   };
   assert(matches(o, p));

@@ -55,14 +55,50 @@ try {
   await store.locator(".card").first().waitFor();
   assert.doesNotMatch(
     await store.locator("#menu").innerText(),
-    /Drinks|Filter Coffee|Fresh Lime Soda|\d+ available/i,
+    /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|Sides|\d+ available/i,
   );
-  await click(store, "Save Classic Parotta");
+  assert.deepEqual(await store.locator(".card h3").allTextContents(), [
+    "Bun Parotta",
+    "Killi Parotta",
+    "Kuthu Parotta",
+    "Nool Poratta",
+  ]);
+  assert.deepEqual(
+    await store.locator(".curry-choice .price").allTextContents(),
+    ["₹69", "₹79", "₹199", "₹199", "₹149", "₹149", "₹129", "₹129"],
+  );
+  const vegSwitch = store.getByRole("switch", { name: "Veg only" });
+  await vegSwitch.click();
+  assert.equal(await store.locator(".curry-choice").count(), 4);
+  assert.equal(
+    await store.getByText("Non-Veg Curry", { exact: true }).count(),
+    0,
+  );
+  await vegSwitch.click();
+  const search = store.getByRole("searchbox");
+  await search.fill("non veg");
+  assert.equal(await store.locator(".curry-choice").count(), 4);
+  assert.equal(await store.getByText("Veg Curry", { exact: true }).count(), 0);
+  await search.fill("veg curry");
+  assert.equal(await store.locator(".curry-choice").count(), 4);
+  assert.equal(
+    await store.getByText("Non-Veg Curry", { exact: true }).count(),
+    0,
+  );
+  await search.clear();
+  await click(store, "Add Killi Parotta · Veg Curry");
+  await click(store, "Add Killi Parotta · Non-Veg Curry");
+  await store.locator(".cart-toggle").click();
+  assert.equal(await store.locator("dialog strong span").innerText(), "₹398");
+  await click(store, "Remove one Killi Parotta · Veg Curry");
+  await click(store, "Remove one Killi Parotta · Non-Veg Curry");
+  await click(store, "Close");
+  await click(store, "Save Bun Parotta");
   await click(store, "Saved");
   assert.equal(await store.locator(".card").count(), 1);
-  await click(store, "Unsave Classic Parotta");
+  await click(store, "Unsave Bun Parotta");
   await click(store, "All Items");
-  await click(store, "Add Classic Parotta");
+  await click(store, "Add Bun Parotta · Veg Curry");
   await store.locator(".cart-toggle").click();
   await click(store, "Checkout");
   await input(store, "name", "Demo Customer");
@@ -93,7 +129,7 @@ try {
   await store.getByText("Completed", { exact: true }).waitFor();
   await click(store, "Close");
   console.log("Cash checkout without tokens, kitchen and collection passed");
-  await click(store, "Add Egg Parotta");
+  await click(store, "Add Bun Parotta · Non-Veg Curry");
   await store.locator(".cart-toggle").click();
   const cart = store.getByRole("dialog", { name: "Your cart" });
   const tokenRow = cart.getByRole("group", { name: "Lucky Dip Tokens" });
@@ -113,21 +149,24 @@ try {
   await click(store, "Add one Lucky Dip Token");
   await click(store, "Remove one Lucky Dip Token");
   assert.equal(await tokenRow.locator(".qty").innerText(), "1");
-  assert.equal(await cart.locator("strong span").innerText(), "₹120");
+  assert.equal(await cart.locator("strong span").innerText(), "₹129");
   assert.equal(
     await cart.getByRole("button", { name: /checkout/i }).count(),
     1,
   );
   await click(store, "Checkout");
   await store.getByText("Lucky Dip Token · #1303", { exact: true }).waitFor();
-  await store.locator("dialog").getByText("1 × Egg Parotta").waitFor();
+  await store
+    .locator("dialog")
+    .getByText("1 × Bun Parotta · Non-Veg Curry")
+    .waitFor();
   await store
     .locator("dialog")
     .getByText("1 × Lucky Dip Token", { exact: true })
     .waitFor();
-  await store.getByText("Place order · ₹120", { exact: true }).waitFor();
+  await store.getByText("Place order · ₹129", { exact: true }).waitFor();
   await click(store, "Back to cart");
-  await cart.getByText("Egg Parotta").waitFor();
+  await cart.getByText("Bun Parotta · Non-Veg Curry").waitFor();
   await click(store, "Close");
   await click(store, "Lucky Dip Tokens");
   await store
@@ -148,33 +187,36 @@ try {
   );
   await click(store, "1400");
   assert.equal(await store.locator(".token-sum strong").innerText(), "₹100");
-  await click(store, "Review cart · ₹170");
-  assert.equal(await cart.locator("strong span").innerText(), "₹170");
+  await click(store, "Review cart · ₹179");
+  assert.equal(await cart.locator("strong span").innerText(), "₹179");
   await click(store, "Checkout");
   await store
-    .locator("dialog")
+    .getByRole("dialog", { name: "Checkout", exact: true })
     .getByText("₹100", { exact: true })
     .first()
     .waitFor();
-  assert.match(await store.locator("dialog").innerText(), /1 × Egg Parotta/);
+  assert.match(
+    await store.locator("dialog").innerText(),
+    /1 × Bun Parotta · Non-Veg Curry/,
+  );
   await store.getByText("Lucky Dip Tokens · #1303, #1400").waitFor();
   await input(store, "name", "Test Guest");
   await input(store, "mobile", "9000000000");
   await click(store, "UPI QR");
-  await store.locator("dialog .qr").getByText(/₹170/).waitFor();
+  await store.locator("dialog .qr").getByText(/₹179/).waitFor();
   await input(store, "reference", "DEMO1000001");
-  await click(store, "Place order · ₹170");
+  await click(store, "Place order · ₹179");
   await store.getByText("Under verification", { exact: true }).waitFor();
   const id2 = await store.locator(".receipt h3").innerText();
   assert.equal(id2, "LP-0002");
   const receipt = await store.locator(".receipt .lines").innerText();
-  assert.match(receipt, /1 × Egg Parotta/);
+  assert.match(receipt, /1 × Bun Parotta · Non-Veg Curry/);
   assert.match(receipt, /2 × Lucky Dip Tokens/);
-  assert.match(receipt, /₹170/);
+  assert.match(receipt, /₹179/);
   await admin
     .locator("article")
     .filter({ hasText: id2 })
-    .getByText(/₹170/)
+    .getByText(/₹179/)
     .waitFor();
   await admin
     .locator("article")
@@ -183,7 +225,7 @@ try {
     .click();
   await store.getByText(/Lucky Dip Tokens · Issued · #1303, #1400/).waitFor();
   const mixedTicket = kitchen.locator("article").filter({ hasText: id2 });
-  await mixedTicket.getByText("1 × Egg Parotta").waitFor();
+  await mixedTicket.getByText("1 × Bun Parotta · Non-Veg Curry").waitFor();
   assert.doesNotMatch(await mixedTicket.innerText(), /Token|1303|1400|₹/);
   await click(store, "Close");
   await store.locator(".cart-toggle").click();
@@ -200,7 +242,7 @@ try {
   await store.getByText("10 × Lucky Dip Tokens", { exact: true }).waitFor();
   assert.doesNotMatch(
     await store.locator("dialog").innerText(),
-    /Egg Parotta|Kitchen note|Pickup time/,
+    /Bun Parotta · Non-Veg Curry|Kitchen note|Pickup time/,
   );
   await store.getByText(/Lucky Dip Tokens · #1304, #1305, .*#1313/).waitFor();
   await input(store, "name", "Token Customer");
@@ -225,12 +267,12 @@ try {
   await admin.reload();
   await click(admin, "Live orders");
   await click(admin, "+ Walk-in order");
-  await click(admin, "Add Classic Parotta");
+  await click(admin, "Add Bun Parotta · Veg Curry");
   await click(admin, "Review cart");
   await click(admin, "Add one Lucky Dip Token");
   await click(admin, "Checkout");
   await admin.getByText("Lucky Dip Token · #1314", { exact: true }).waitFor();
-  await admin.getByText("Place order · ₹90", { exact: true }).waitFor();
+  await admin.getByText("Place order · ₹119", { exact: true }).waitFor();
   await click(admin, "Back to cart");
   await click(admin, "Remove one Lucky Dip Token");
   await click(admin, "Close");
@@ -283,7 +325,7 @@ try {
   await click(admin, "Reports");
   await admin
     .locator(".metrics")
-    .getByText("₹207.50", { exact: true })
+    .getByText("₹245.50", { exact: true })
     .waitFor();
   await click(admin, "Website settings");
   await admin.locator(".qr").waitFor();

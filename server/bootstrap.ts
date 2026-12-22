@@ -1,4 +1,5 @@
 import { firebase } from "./store.js";
+import { installMenu } from "./menu.js";
 import {
   categories,
   emptyConfig,
@@ -21,6 +22,7 @@ await store.tx(async (t) => {
   t.put("settings/store", emptyConfig);
   t.put("settings/token_sales", defaultTokenSales);
   t.put("lucky_dip_campaigns/current", emptyCampaign);
+  await installMenu(t, false);
   categories.forEach((name, position) =>
     t.put("categories/" + position, { name, position }),
   );

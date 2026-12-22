@@ -26,6 +26,7 @@ export type Item = {
   description: string;
   category: string;
   price: number;
+  curry?: boolean;
   discount: number;
   stock: number;
   enabled: boolean;
@@ -35,6 +36,10 @@ export type Item = {
   addon: boolean;
   position: number;
 };
+export const curryLabel = (item: Pick<Item, "veg">) =>
+  item.veg ? "Veg Curry" : "Non-Veg Curry";
+export const itemLabel = (item: Pick<Item, "name" | "veg" | "curry">) =>
+  item.curry ? item.name + " · " + curryLabel(item) : item.name;
 export type Config = {
   logo: string;
   location: string;

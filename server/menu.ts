@@ -1,0 +1,71 @@
+import type { Tx } from "./store.js";
+import type { Item } from "../src/model.js";
+import { setItem } from "./orders.js";
+
+const dishes = [
+  {
+    id: "bun",
+    name: "Bun Parotta",
+    veg: 69,
+    nonVeg: 79,
+    description: "Puffy, golden layers with a soft centre.",
+  },
+  {
+    id: "killi",
+    name: "Killi Parotta",
+    veg: 199,
+    nonVeg: 199,
+    description: "Hand-torn parotta soaked in rich gravy.",
+  },
+  {
+    id: "kuthu",
+    name: "Kuthu Parotta",
+    veg: 149,
+    nonVeg: 149,
+    description: "Finely chopped parotta tossed on the tawa.",
+  },
+  {
+    id: "nool",
+    name: "Nool Poratta",
+    veg: 129,
+    nonVeg: 129,
+    description: "Delicate, thread-like layers with crisp edges.",
+  },
+];
+
+// Separate inventory IDs keep both curry choices independent through checkout.
+export async function installMenu(t: Tx, demo: boolean) {
+  const base = { category: "Parottas", enabled: true, discount: 0, badge: "" };
+  dishes.forEach((dish, index) => {
+    for (const veg of [true, false]) {
+      setItem(t, {
+        ...base,
+        id: dish.id + (veg ? "-veg" : "-nonveg"),
+        name: dish.name,
+        description: dish.description,
+        price: (veg ? dish.veg : dish.nonVeg) * 100,
+        image: "/food/" + dish.id + ".webp",
+        position: index * 2 + (veg ? 0 : 1),
+        veg,
+        curry: true,
+        addon: false,
+        stock: demo ? 48 : 0,
+      });
+    }
+  });
+  if (!(await t.get<Item>("addons/item9"))) {
+    setItem(t, {
+      ...base,
+      id: "item9",
+      name: "Extra Parotta",
+      price: 2000,
+      description: "One extra flaky parotta.",
+      image: "/food/parotta.webp",
+      position: 9,
+      veg: true,
+      addon: true,
+      stock: demo ? 40 : 0,
+    });
+  }
+  t.put("settings/menu_version", { version: 1 });
+}

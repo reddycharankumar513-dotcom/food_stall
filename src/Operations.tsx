@@ -11,6 +11,7 @@ import {
   tokenLabel,
   lineLabel,
   foodSubtotal,
+  itemLabel,
   money,
   stages,
   unit,
@@ -416,9 +417,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
               .filter((i) => !i.addon && i.enabled && i.stock)
               .map((i) => (
                 <div className="row" key={i.id}>
-                  {i.name} · {money(unit(i))}
+                  {itemLabel(i)} · {money(unit(i))}
                   <Qty
-                    name={i.name}
+                    name={itemLabel(i)}
                     max={i.stock}
                     count={cart[i.id] || 0}
                     change={(n) => count({ ...cart, [i.id]: n })}

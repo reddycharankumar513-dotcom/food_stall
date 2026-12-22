@@ -9,7 +9,7 @@ import {
   YAxis,
   Legend,
 } from "recharts";
-import { dateIST, money } from "./model";
+import { dateIST, money, itemLabel } from "./model";
 import { series, summary } from "./accounting";
 import { csv } from "./client";
 import { Field } from "./ui";
@@ -150,7 +150,7 @@ export default function Reports({ data, page }: PanelProps) {
           <p className="muted">
             {data.items
               .filter((i) => i.enabled && i.stock <= 5)
-              .map((i) => i.name + " (" + i.stock + " left)")
+              .map((i) => itemLabel(i) + " (" + i.stock + " left)")
               .join(" · ") || "No items running low"}
           </p>
         </div>

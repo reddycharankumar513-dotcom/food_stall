@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   categories,
+  itemLabel,
   expenseTypes,
   tokenNumbers,
   tokenPrice,
@@ -87,6 +88,7 @@ function ItemForm({
   busy: boolean;
 }) {
   const [image, set] = useState(item.image);
+  const [vegetarian, setVegetarian] = useState(item.veg);
   function submit(e: FormEvent<HTMLFormElement>) {
     const f = values(e);
     save("saveItem", {
@@ -98,6 +100,7 @@ function ItemForm({
       previousStock: item.stock,
       enabled: !!f.enabled,
       veg: !!f.veg,
+      curry: !item.addon && !!f.curry,
       position: +f.position,
       price: rupees(f.price),
       discount: +f.discount,
@@ -155,9 +158,20 @@ function ItemForm({
           Enabled
         </label>
         <label>
-          <input name="veg" type="checkbox" defaultChecked={item.veg} />{" "}
+          <input
+            name="veg"
+            type="checkbox"
+            checked={vegetarian}
+            onChange={(e) => setVegetarian(e.target.checked)}
+          />{" "}
           Vegetarian
         </label>
+        {!item.addon && (
+          <label>
+            <input name="curry" type="checkbox" defaultChecked={item.curry} />{" "}
+            Serve with {vegetarian ? "Veg" : "Non-Veg"} Curry
+          </label>
+        )}
       </div>
       <Upload value={image} set={set} label="Item photo" />
       <button className="primary" disabled={busy}>
@@ -565,13 +579,13 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             .filter(
               (i) =>
                 (inventory || i.addon === addon) &&
-                match(i.name + " " + i.category),
+                match(itemLabel(i) + " " + i.category),
             )
             .map((i) => (
               <div className="record" key={i.id}>
                 <img className="thumb" src={i.image || "/mark.svg"} alt="" />
                 <div className="grow">
-                  <b>{i.name}</b>
+                  <b>{itemLabel(i)}</b>
                   <p>
                     {money(unit(i))} · {i.stock} available ·{" "}
                     {i.enabled ? (i.stock ? "Active" : "Sold out") : "Hidden"}
@@ -612,7 +626,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
                   className="link"
                   disabled={busy}
                   onClick={() => {
-                    if (confirm("Remove " + i.name + " from the menu?"))
+                    if (confirm("Remove " + itemLabel(i) + " from the menu?"))
                       save("deleteItem", i);
                   }}
                 >

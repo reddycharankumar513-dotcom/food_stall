@@ -23,9 +23,9 @@ test("Firestore transactions and security rules", { skip: !host }, async () => {
         {
           key: randomUUID(),
           kind: "mixed",
-          items: [{ id: "item0", qty: 1 }],
+          items: [{ id: "bun-veg", qty: 1 }],
           tokens: [1303],
-          total: 9000,
+          total: 11900,
         },
         now,
       ),
@@ -57,7 +57,7 @@ test("Firestore transactions and security rules", { skip: !host }, async () => {
   });
   const data = await catalog(store);
   assert.equal(data.items[0].stock, 47);
-  assert.equal(o.total, 9000);
+  assert.equal(o.total, 11900);
   assert.equal(o.kind, "mixed");
   assert.equal((await store.list("payments")).length, 1);
   assert.equal(data.tokens.length, 0);

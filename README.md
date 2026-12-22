@@ -12,6 +12,17 @@ A pickup ordering site for a single stall. Customers order as guests. The kitche
 | `/kitchen` | Kitchen and authorized staff | Prepare and release paid orders |
 | `/api/stall` | Application | Validated Node API, public menu images and authenticated maintenance |
 
+## Menu
+
+| Dish | Veg Curry | Non-Veg Curry |
+| --- | ---: | ---: |
+| Bun Parotta | ₹69 | ₹79 |
+| Killi Parotta | ₹199 | ₹199 |
+| Kuthu Parotta | ₹149 | ₹149 |
+| Nool Poratta | ₹129 | ₹129 |
+
+Use **Food items** to edit each combination and its stock separately. Matching curry options share one menu card when the name, category, description, photo and badge match. Keep **Serve with curry** checked and select **Vegetarian** for the veg option only. Extra Parotta remains a ₹20 cart add-on.
+
 ## Run the local demo
 
 Use Node 24 and npm. From the project root run
@@ -21,7 +32,7 @@ npm ci
 npm run dev
 ```
 
-Open [the menu](http://127.0.0.1:5173/), [staff dashboard](http://127.0.0.1:5173/admin) and [kitchen](http://127.0.0.1:5173/kitchen). The server listens on loopback. The demo uses local administrator access and fictional menu data. It cannot process real payments. Demo UPI codes contain a warning. Use a unique test reference such as DEMO100001.
+Open [the menu](http://127.0.0.1:5173/), [staff dashboard](http://127.0.0.1:5173/admin) and [kitchen](http://127.0.0.1:5173/kitchen). The server listens on loopback. The demo uses local administrator access and sample stock counts. It cannot process real payments. Demo UPI codes contain a warning. Use a unique test reference such as DEMO100001.
 
 The demo persists in the ignored file `.local/demo.json`. For a clean session, stop the server and rename that file or set `LP_EPHEMERAL=1` before launching. The Firestore-backed API deployed to Vercel has no demo fallback. Never expose the development server to a public network.
 
@@ -30,8 +41,8 @@ The demo persists in the ignored file `.local/demo.json`. For a clean session, s
 1. Create a dedicated Firebase project. Enable Firestore in Native mode and Email/Password in Firebase Authentication. Register a web app. Create the first administrator in Authentication and note the UID. Use separate Firebase projects for previews and production.
 2. Deploy the included rules and indexes using `firebase deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID` with an authenticated Firebase CLI. The app's Admin SDK identity needs the project permissions to read Firebase Auth users and read/write stall data. Keep its service account private.
 3. Copy `.env.example` to ignored `.env.local` for local use. Set the public Firebase Web SDK values and server secrets below. Use the same project for both SDKs. Put the single-line service account JSON inside single quotes in the local env file. In Vercel's environment editor enter the JSON value without outer quotes.
-4. Set `ADMIN_UID` locally and run `npm run bootstrap` once. This initializes an empty, closed stall with categories and an authorized administrator. It refuses to overwrite an existing stall. Remove the bootstrap UID afterward. Never run the demo seed against a live project.
-5. Restart `npm run dev`. Sign in at `/admin`. Add menu items, photos, prices, and inventory. Each combo is a separately stocked sellable item. Add paid extras in Add-ons. Set location, contact information, timings, pickup requirements, methods and the order limit in Website settings. Check the merchant QR and turn on ordering. Displayed opening hours are informational. The Accept orders switch controls availability.
+4. Set `ADMIN_UID` locally and run `npm run bootstrap` once. This initializes a closed stall with the four parottas, Extra Parotta, categories and an authorized administrator. Stock starts at zero. It refuses to overwrite an existing stall. Remove the bootstrap UID afterward. Never run the demo seed against a live project.
+5. Restart `npm run dev`. Sign in at `/admin`. Enter the available stock for each curry option and Extra Parotta, then review photos and prices. Each combo is a separately stocked sellable item. Add paid extras in Add-ons. Set location, contact information, timings, pickup requirements, methods and the order limit in Website settings. Check the merchant QR and turn on ordering. Displayed opening hours are informational. The Accept orders switch controls availability.
 6. Create staff accounts in Firebase Authentication before assigning their emails under Staff. Cashiers handle orders, verification and walk-ins. Kitchen users receive a restricted ticket view. Administrators alone manage staff, expenses, menus, draws and refunds. Deactivate a staff record to remove access. Protect the Firebase console and rotate compromised credentials immediately.
 
 | Variable | Purpose |

@@ -13,6 +13,7 @@ import {
 import {
   methods,
   foodSubtotal,
+  itemLabel,
   hasPaidTokens,
   lineLabel,
   tokenTitle,
@@ -216,7 +217,7 @@ export function Cart({
           <div className="row" key={i.id}>
             <img className="thumb" src={i.image || "/mark.svg"} alt="" />
             <div className="grow">
-              <b>{i.name}</b>
+              <b>{itemLabel(i)}</b>
               <p>{money(unit(i) * cart[i.id])}</p>
               {i.stock < cart[i.id] && (
                 <small className="low">
@@ -225,7 +226,7 @@ export function Cart({
               )}
             </div>
             <Qty
-              name={i.name}
+              name={itemLabel(i)}
               count={cart[i.id]}
               max={Math.min(i.stock, s.maxQty - count + cart[i.id])}
               change={(n) => change(i.id, n)}

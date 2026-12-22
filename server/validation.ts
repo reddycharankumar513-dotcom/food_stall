@@ -90,6 +90,7 @@ export const item = z.object({
   price: number.min(100),
   discount: number.max(90),
   category: z.enum(categories),
+  curry: bool.optional(),
   stock: number.max(100000),
   enabled: bool,
   veg: bool,

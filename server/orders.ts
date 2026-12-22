@@ -20,6 +20,7 @@ import {
   tokenPrice,
   inTokenRange,
   menuCategory,
+  itemLabel,
   unit,
 } from "../src/model.js";
 import type { Tx, Db, Read } from "./store.js";
@@ -172,14 +173,14 @@ export async function reserve(db: Db, input: unknown, now: number) {
         check(
           item.stock >= qty,
           item.stock
-            ? "Please reduce the quantity of " + item.name + "."
-            : item.name + " is sold out.",
+            ? "Please reduce the quantity of " + itemLabel(item) + "."
+            : itemLabel(item) + " is sold out.",
         );
         setItem(t, { ...item, stock: item.stock - qty });
         return {
           id,
           qty,
-          name: item.name,
+          name: itemLabel(item),
           price: unit(item),
           addon: item.addon,
         };

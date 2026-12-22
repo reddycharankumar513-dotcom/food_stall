@@ -557,6 +557,33 @@ footer {
 .card-body > .row {
   margin-top: 9px;
 }
+.curry-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 5px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.curry-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.curry-choice .food-label {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+}
+.curry-choice .price {
+  font-size: 19px;
+}
+.curry-choice > :last-child {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
 .price {
   font-size: 21px;
   letter-spacing: -0.5px;
@@ -828,7 +855,6 @@ legend {
   }
   .food-grid {
     gap: 16px;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .hero-tag {
     letter-spacing: 1.5px;
@@ -1128,6 +1154,41 @@ legend {
   }
   .floating-cart span {
     margin-left: auto;
+  }
+}
+@media (max-width: 545px), (min-width: 961px) and (max-width: 1160px) {
+  .curry-choice {
+    row-gap: 5px;
+    padding-top: 8px;
+  }
+  .curry-name {
+    grid-column: 1/-1;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .curry-choice > :last-child {
+    grid-row: 2;
+  }
+  .curry-choice .price {
+    font-size: 16px;
+  }
+  .curry-choice :is(.qty, .add) {
+    min-width: 76px;
+    font-size: 13px;
+    gap: 2px;
+  }
+  .curry-choice .qty button {
+    width: 28px;
+  }
+}
+@media (max-width: 360px) {
+  .categories button {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .curry-choice > :last-child {
+    grid-column: 1/-1;
+    grid-row: 3;
   }
 }
 @media (max-width: 420px) {
