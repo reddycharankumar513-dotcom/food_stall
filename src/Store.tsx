@@ -36,7 +36,7 @@ import {
   type Basket,
 } from "./model";
 import { api, useLive, useSaved } from "./client";
-import { Brand, Modal, Qty, Switch, Notice } from "./ui";
+import { Brand, Modal, Qty, Switch, Notice, StallName } from "./ui";
 import { Cart, Track, type Recent } from "./checkout";
 import { TokenShop } from "./Tokens";
 
@@ -107,14 +107,10 @@ function Hero({
         transition={{ duration: 0.45 }}
       >
         <div className="hero-tag">
-          <Flame size={17} strokeWidth={2.4} fill="currentColor" /> Fresh off
-          the tawa
+          <Flame size={17} strokeWidth={2.4} fill="currentColor" /> Hot Parotta.
+          Fresh Taste.
         </div>
-        <h1>
-          Hot Parotta.
-          <br />
-          <span>Fresh Taste.</span>
-        </h1>
+        <StallName hero />
         <button onClick={go} className="dark">
           Order Now <ArrowDown size={18} />
         </button>
@@ -545,6 +541,7 @@ export default function Store() {
         <Modal title="Stall Info" close={close}>
           <div className="stack info">
             <Brand logo={s.logo} />
+            <StallName />
             <b className={s.open ? "green" : ""}>
               {s.open ? "Open for orders" : "Ordering paused"}
             </b>

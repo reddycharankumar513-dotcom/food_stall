@@ -33,7 +33,7 @@ import {
   type Method,
   type Order,
 } from "./model";
-import { Field, Modal, Notice, Qty, Upload, Brand } from "./ui";
+import { Field, Modal, Notice, Qty, Upload, Brand, StallName } from "./ui";
 import { api, pad, useLive, useTask } from "./client";
 import { tokenOptions, type TokenSelection } from "./tokenOrder";
 export type Recent = { id: string; key: string };
@@ -569,6 +569,7 @@ export function Receipt({
   return (
     <div className="receipt stack">
       <Brand logo={config.logo} />
+      <StallName />
       <div className="row">
         <h3>{o.id}</h3>
         <small>{when(o.created)} IST</small>

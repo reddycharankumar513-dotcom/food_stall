@@ -19,7 +19,7 @@ import {
   type Staff,
 } from "./model";
 import { api, csv, useTask } from "./client";
-import { Field, Modal, Notice, Switch, Upload } from "./ui";
+import { Field, Modal, Notice, StallName, Switch, Upload } from "./ui";
 import type { PanelProps } from "./Staff";
 const blank: Item = {
   id: "",
@@ -262,6 +262,7 @@ function Website({
       </button>
       <div className="qr">
         <h3>LIVE PAROTO</h3>
+        <StallName />
         <QRCodeSVG value={location.origin} size={222} level="M" />
         <p>{location.origin}</p>
         <button

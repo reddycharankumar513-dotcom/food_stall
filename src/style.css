@@ -240,14 +240,37 @@ footer a:hover {
 .hero-tag svg {
   color: #d74408;
 }
+.stall-name {
+  display: grid;
+  gap: 3px;
+}
+.stall-name strong {
+  font: 400 24px / 1.08 var(--display);
+}
+.stall-name :is(h1, strong) span {
+  color: var(--deep);
+}
+.stall-name > span {
+  color: #73320c;
+  font-size: 14px;
+  font-weight: 750;
+}
+.receipt .stall-name {
+  text-align: center;
+}
+.hero .stall-name {
+  margin: 13px 0 25px;
+  gap: 8px;
+}
+.hero .stall-name > span {
+  font-size: clamp(18px, 2.05vw, 29px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
 h1 {
-  font-size: clamp(60px, 6.05vw, 85px);
+  font-size: clamp(60px, 6.3vw, 88px);
   line-height: 0.97;
   letter-spacing: -0.032em;
-  margin: 13px 0 25px;
-}
-h1 span {
-  color: #df4007;
 }
 .hero .dark {
   min-height: 49px;
@@ -258,8 +281,8 @@ h1 span {
 .flourish {
   position: absolute;
   width: 6.65%;
-  left: 37.8%;
-  top: 41%;
+  left: 34.5%;
+  top: 51%;
   transform: rotate(5deg);
 }
 .stamp {
@@ -942,7 +965,7 @@ legend {
   .hero-tag {
     letter-spacing: 1.5px;
   }
-  h1 {
+  .hero .stall-name {
     margin: 10px 0 18px;
   }
 }
@@ -1060,7 +1083,7 @@ legend {
   .hero-bg {
     width: 166%;
     max-width: none;
-    left: -20%;
+    left: -17%;
     object-position: 50% center;
   }
   .hero:after {
@@ -1084,14 +1107,20 @@ legend {
   .hero-tag {
     font-size: clamp(8px, 2.2vw, 12px);
     gap: 3px;
-    letter-spacing: 1px;
+    letter-spacing: 0.65px;
   }
   .hero-tag svg {
     width: 13px;
   }
-  h1 {
-    font-size: 8.2vw;
+  .hero .stall-name {
     margin: 9px 0 17px;
+    gap: 5px;
+  }
+  .hero .stall-name > span {
+    font-size: 4vw;
+  }
+  h1 {
+    font-size: 8.6vw;
     line-height: 1.03;
   }
   .hero .dark {

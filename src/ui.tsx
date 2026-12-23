@@ -12,6 +12,17 @@ export function Brand({ logo }: { logo?: string }) {
     </a>
   );
 }
+export function StallName({ hero = false }: { hero?: boolean }) {
+  const Title = hero ? "h1" : "strong";
+  return (
+    <div className="stall-name">
+      <Title>
+        Oru <span>Parotta</span>
+      </Title>
+      <span># parotta anta idhee ra</span>
+    </div>
+  );
+}
 export function Modal({
   title,
   children,

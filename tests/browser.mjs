@@ -53,6 +53,21 @@ try {
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
   await store.locator(".card").first().waitFor();
+  const checkStall = async (section) => {
+    assert.equal(
+      await section.locator(".stall-name > :first-child").innerText(),
+      "Oru Parotta",
+    );
+    assert.equal(
+      await section.locator(".stall-name > span").innerText(),
+      "# parotta anta idhee ra",
+    );
+  };
+  assert.equal(await store.locator(".topbar .brand").innerText(), "LIVE PAROTO");
+  await checkStall(store.locator(".hero"));
+  await click(store, "Stall Info");
+  await checkStall(store.getByRole("dialog", { name: "Stall Info" }));
+  await click(store, "Close");
   const previewTicket = store.getByRole("button", {
     name: "View Colours 2027 Gold Ticket poster",
   });
@@ -125,6 +140,7 @@ try {
   await input(store, "mobile", "9000000000");
   await store.locator("dialog .primary").click();
   const id = await store.locator(".receipt h3").innerText();
+  await checkStall(store.locator(".receipt"));
   const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
   const collectionQR = await store.locator(".receipt .qr").screenshot();
   assert.equal(id, "LP-0001");
@@ -350,6 +366,7 @@ try {
     .waitFor();
   await click(admin, "Website settings");
   await admin.locator(".qr").waitFor();
+  await checkStall(admin.locator(".qr"));
   await admin.setViewportSize({ width: 375, height: 800 });
   assert.equal(
     await admin.evaluate(
