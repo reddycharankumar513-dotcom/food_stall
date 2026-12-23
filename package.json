@@ -17,6 +17,7 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.0",
     "@fontsource/lilita-one": "^5.2.0",
+    "@fontsource/noto-sans-telugu": "^5.2.0",
     "firebase": "^13.5.1",
     "firebase-admin": "^14.7.0",
     "framer-motion": "^12.23.0",

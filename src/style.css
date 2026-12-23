@@ -252,8 +252,10 @@ footer a:hover {
 }
 .stall-name > span {
   color: #73320c;
-  font-size: 14px;
-  font-weight: 750;
+  font-family: "DM Sans Variable", "Noto Sans Telugu", "Nirmala UI", sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.5;
 }
 .receipt .stall-name {
   text-align: center;
@@ -263,9 +265,7 @@ footer a:hover {
   gap: 8px;
 }
 .hero .stall-name > span {
-  font-size: clamp(18px, 2.05vw, 29px);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+  font-size: clamp(19px, 2.3vw, 32px);
 }
 h1 {
   font-size: clamp(60px, 6.3vw, 88px);
@@ -1117,7 +1117,7 @@ legend {
     gap: 5px;
   }
   .hero .stall-name > span {
-    font-size: 4vw;
+    font-size: 4.5vw;
   }
   h1 {
     font-size: 8.6vw;

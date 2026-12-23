@@ -19,7 +19,7 @@ export function StallName({ hero = false }: { hero?: boolean }) {
       <Title>
         Oru <span>Parotta</span>
       </Title>
-      <span># parotta anta idhee ra</span>
+      <span lang="te"># పరోటా అంటే ఇదే రా</span>
     </div>
   );
 }

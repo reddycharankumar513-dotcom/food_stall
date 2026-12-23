@@ -59,8 +59,8 @@ try {
       "Oru Parotta",
     );
     assert.equal(
-      await section.locator(".stall-name > span").innerText(),
-      "# parotta anta idhee ra",
+      await section.locator('.stall-name > span[lang="te"]').innerText(),
+      "# పరోటా అంటే ఇదే రా",
     );
   };
   assert.equal(await store.locator(".topbar .brand").innerText(), "LIVE PAROTO");
