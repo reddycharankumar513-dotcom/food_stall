@@ -326,24 +326,14 @@ h1 span {
   border: 1px solid #f2d7ab;
   border-radius: 21px;
 }
-.ticket-photo {
+.ticket-poster {
   display: block;
-  position: relative;
-  aspect-ratio: 1100 / 662;
-  overflow: hidden;
+  width: 100%;
+  height: auto;
   border-radius: 11px;
 }
-/* Display the sideways 720 × 1280 upload upright, framing the printed area. */
-.ticket-photo img {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: calc(100% * 720 / 1100);
-  height: auto;
-  transform-origin: top left;
-  transform: rotate(-90deg) translateX(-100%);
-}
-.ticket-preview .ticket-photo {
-  width: clamp(215px, 24%, 285px);
+.ticket-preview .ticket-poster {
+  width: clamp(215px, 28%, 330px);
   flex: none;
   box-shadow: 0 3px 10px #50220422;
 }
@@ -371,8 +361,13 @@ h1 span {
   max-height: 60dvh;
   overflow: auto;
 }
-.ticket-viewer[data-zoomed="true"] .ticket-photo {
-  width: min(1100px, max(690px, 170%));
+.ticket-viewer .ticket-poster {
+  margin-inline: auto;
+  max-width: calc(60dvh * 1672 / 941);
+}
+.ticket-viewer[data-zoomed="true"] .ticket-poster {
+  max-width: none;
+  width: min(1672px, max(750px, 190%));
 }
 @media (max-width: 650px) {
   .ticket-preview {
@@ -383,7 +378,7 @@ h1 span {
     margin-top: 14px;
     border-radius: 17px;
   }
-  .ticket-preview .ticket-photo {
+  .ticket-preview .ticket-poster {
     grid-column: 1 / -1;
     width: 100%;
   }

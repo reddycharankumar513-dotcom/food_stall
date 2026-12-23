@@ -47,24 +47,23 @@ const icons: Record<string, typeof LayoutGrid> = {
   Sides: Soup,
   Saved: Heart,
 };
-function TicketPhoto() {
+function TicketPoster() {
   return (
-    <span className="ticket-photo">
-      <img
-        src="/colours-lucky-dip.png"
-        width={720}
-        height={1280}
-        alt="Aditya University Colours 2027 Mega Lucky Dip sample ticket 1303, ₹50. Prizes shown are a motorcycle, a scooter and a bicycle."
-      />
-    </span>
+    <img
+      className="ticket-poster"
+      src="/colours-lucky-dip.png?v=gold-2027"
+      width={1672}
+      height={941}
+      alt="Aditya University Colours 2027, 7–9 January. Gold Ticket ₹50. Prizes shown are a Royal Enfield motorcycle, an electric scooter and an electric bicycle."
+    />
   );
 }
 function TicketViewer({ close }: { close: () => void }) {
   const [zoomed, setZoomed] = useState(false);
   return (
-    <Modal wide title="Sample ticket" close={close}>
+    <Modal wide title="Gold Ticket poster" close={close}>
       <div className="ticket-viewer" data-zoomed={zoomed}>
-        <TicketPhoto />
+        <TicketPoster />
       </div>
       <button className="link mt-2" onClick={() => setZoomed(!zoomed)}>
         {zoomed ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
@@ -317,17 +316,17 @@ export default function Store() {
             <button
               className="ticket-preview"
               onClick={() => open("ticket")}
-              aria-label="View Mega Lucky Dip sample ticket"
+              aria-label="View Colours 2027 Gold Ticket poster"
               aria-haspopup="dialog"
             >
-              <TicketPhoto />
+              <TicketPoster />
               <span className="ticket-caption">
                 <span>Aditya University · Colours 2027</span>
-                <strong>Mega Lucky Dip</strong>
+                <strong>Gold Ticket</strong>
                 <span>7–9 January 2027</span>
               </span>
               <span className="secondary">
-                <Expand size={16} /> View ticket
+                <Expand size={16} /> View poster
               </span>
             </button>
             {data.campaign.published && (

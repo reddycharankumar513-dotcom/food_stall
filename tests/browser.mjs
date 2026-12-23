@@ -54,14 +54,17 @@ try {
   const kitchen = await setup("/kitchen");
   await store.locator(".card").first().waitFor();
   const previewTicket = store.getByRole("button", {
-    name: "View Mega Lucky Dip sample ticket",
+    name: "View Colours 2027 Gold Ticket poster",
   });
-  await previewTicket.locator("img").evaluate((img) => img.decode());
+  const poster = previewTicket.locator("img");
+  await poster.evaluate((img) => img.decode());
+  const photo = await poster.boundingBox();
+  assert(Math.abs(photo.height - (photo.width * 941) / 1672) < 1);
   const banner = await previewTicket.boundingBox();
   const firstDish = await store.locator(".card").first().boundingBox();
   assert(banner.y + banner.height <= firstDish.y);
   await previewTicket.click();
-  await store.getByRole("dialog", { name: "Sample ticket" }).waitFor();
+  await store.getByRole("dialog", { name: "Gold Ticket poster" }).waitFor();
   const viewer = store.locator(".ticket-viewer");
   const fits = (el) => el.scrollWidth === el.clientWidth;
   assert(await viewer.evaluate(fits));
