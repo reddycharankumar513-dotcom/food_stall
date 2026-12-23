@@ -10,6 +10,9 @@ import {
   ShoppingBag,
   ReceiptText,
   Ticket,
+  Expand,
+  ZoomIn,
+  ZoomOut,
   LayoutGrid,
   Layers,
   CookingPot,
@@ -44,6 +47,32 @@ const icons: Record<string, typeof LayoutGrid> = {
   Sides: Soup,
   Saved: Heart,
 };
+function TicketPhoto() {
+  return (
+    <span className="ticket-photo">
+      <img
+        src="/colours-lucky-dip.png"
+        width={720}
+        height={1280}
+        alt="Aditya University Colours 2027 Mega Lucky Dip sample ticket 1303, ₹50. Prizes shown are a motorcycle, a scooter and a bicycle."
+      />
+    </span>
+  );
+}
+function TicketViewer({ close }: { close: () => void }) {
+  const [zoomed, setZoomed] = useState(false);
+  return (
+    <Modal wide title="Sample ticket" close={close}>
+      <div className="ticket-viewer" data-zoomed={zoomed}>
+        <TicketPhoto />
+      </div>
+      <button className="link mt-2" onClick={() => setZoomed(!zoomed)}>
+        {zoomed ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
+        {zoomed ? "Fit to screen" : "Zoom in"}
+      </button>
+    </Modal>
+  );
+}
 export function FoodLabel({ item }: { item: Item }) {
   return (
     <span
@@ -285,6 +314,22 @@ export default function Store() {
         ) : (
           <>
             <Hero config={s} go={menu} />
+            <button
+              className="ticket-preview"
+              onClick={() => open("ticket")}
+              aria-label="View Mega Lucky Dip sample ticket"
+              aria-haspopup="dialog"
+            >
+              <TicketPhoto />
+              <span className="ticket-caption">
+                <span>Aditya University · Colours 2027</span>
+                <strong>Mega Lucky Dip</strong>
+                <span>7–9 January 2027</span>
+              </span>
+              <span className="secondary">
+                <Expand size={16} /> View ticket
+              </span>
+            </button>
             {data.campaign.published && (
               <p className="announcement">
                 Lucky Dip winner · #{data.campaign.winner} ·{" "}
@@ -473,6 +518,7 @@ export default function Store() {
           <span>View cart →</span>
         </button>
       )}
+      {modal === "ticket" && <TicketViewer close={close} />}
       {modal === "cart" && (
         <Cart
           data={data}

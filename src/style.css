@@ -314,6 +314,94 @@ h1 span {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.ticket-preview {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 3vw, 44px);
+  padding: 14px 28px 14px 14px;
+  margin-top: 22px;
+  text-align: left;
+  background: #fff1d7;
+  border: 1px solid #f2d7ab;
+  border-radius: 21px;
+}
+.ticket-photo {
+  display: block;
+  position: relative;
+  aspect-ratio: 1100 / 662;
+  overflow: hidden;
+  border-radius: 11px;
+}
+/* Display the sideways 720 × 1280 upload upright, framing the printed area. */
+.ticket-photo img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: calc(100% * 720 / 1100);
+  height: auto;
+  transform-origin: top left;
+  transform: rotate(-90deg) translateX(-100%);
+}
+.ticket-preview .ticket-photo {
+  width: clamp(215px, 24%, 285px);
+  flex: none;
+  box-shadow: 0 3px 10px #50220422;
+}
+.ticket-caption {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+  margin-right: auto;
+}
+.ticket-caption > :first-child {
+  color: var(--deep);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+}
+.ticket-caption strong {
+  font: 400 clamp(26px, 3vw, 38px) / 1.06 var(--display);
+}
+.ticket-preview:hover .secondary {
+  border-color: var(--orange);
+  color: var(--deep);
+}
+.ticket-viewer {
+  max-height: 60dvh;
+  overflow: auto;
+}
+.ticket-viewer[data-zoomed="true"] .ticket-photo {
+  width: min(1100px, max(690px, 170%));
+}
+@media (max-width: 650px) {
+  .ticket-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 10px;
+    margin-top: 14px;
+    border-radius: 17px;
+  }
+  .ticket-preview .ticket-photo {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .ticket-caption {
+    padding-left: 4px;
+  }
+  .ticket-caption span {
+    display: none;
+  }
+  .ticket-caption strong {
+    font-size: clamp(18px, 5vw, 24px);
+  }
+  .ticket-preview .secondary {
+    font-size: 13px;
+    padding-inline: 10px;
+    gap: 6px;
+  }
+}
 #menu {
   padding-top: 35px;
   scroll-margin-top: 6px;

@@ -53,6 +53,23 @@ try {
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
   await store.locator(".card").first().waitFor();
+  const previewTicket = store.getByRole("button", {
+    name: "View Mega Lucky Dip sample ticket",
+  });
+  await previewTicket.locator("img").evaluate((img) => img.decode());
+  const banner = await previewTicket.boundingBox();
+  const firstDish = await store.locator(".card").first().boundingBox();
+  assert(banner.y + banner.height <= firstDish.y);
+  await previewTicket.click();
+  await store.getByRole("dialog", { name: "Sample ticket" }).waitFor();
+  const viewer = store.locator(".ticket-viewer");
+  const fits = (el) => el.scrollWidth === el.clientWidth;
+  assert(await viewer.evaluate(fits));
+  await click(store, "Zoom in");
+  assert(!(await viewer.evaluate(fits)));
+  await click(store, "Fit to screen");
+  assert(await viewer.evaluate(fits));
+  await click(store, "Close");
   assert.doesNotMatch(
     await store.locator("#menu").innerText(),
     /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|Sides|\d+ available/i,
@@ -173,6 +190,7 @@ try {
     .getByRole("heading", { name: "Lucky Dip Tokens", exact: true })
     .waitFor();
   await store.locator(".tokens button").first().waitFor();
+  assert.equal(await previewTicket.count(), 0);
   assert.equal(new URL(store.url()).pathname, "/tokens");
   const numbers = Array.from({ length: 98 }, (_, i) => String(1303 + i));
   assert.deepEqual(
