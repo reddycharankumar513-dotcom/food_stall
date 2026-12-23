@@ -112,7 +112,7 @@ function Hero({
         </div>
         <StallName hero />
         <button onClick={go} className="dark">
-          Order Now <ArrowDown size={18} />
+          {s.open ? "Order Now" : "View menu"} <ArrowDown size={18} />
         </button>
       </motion.div>
       <svg

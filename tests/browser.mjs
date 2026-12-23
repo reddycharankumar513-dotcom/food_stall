@@ -49,6 +49,24 @@ const input = (p, name, value) =>
     .fill(value);
 try {
   browser = await chromium.launch({ channel: "chrome", headless: true });
+  const outage = await browser.newPage();
+  await outage.route("**/api/stall", (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "text/plain",
+      body: "A server error has occurred",
+    }),
+  );
+  await outage.goto("http://127.0.0.1:5187/");
+  await outage
+    .getByText(
+      "The stall service is temporarily unavailable. Please try again.",
+    )
+    .waitFor();
+  await outage.unroute("**/api/stall");
+  await click(outage, "Try again");
+  await outage.locator(".card").first().waitFor();
+  await outage.close();
   const store = await setup("/", 390);
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
@@ -63,7 +81,10 @@ try {
       "# పరోటా అంటే ఇదే రా",
     );
   };
-  assert.equal(await store.locator(".topbar .brand").innerText(), "LIVE PAROTO");
+  assert.equal(
+    await store.locator(".topbar .brand").innerText(),
+    "LIVE PAROTO",
+  );
   await checkStall(store.locator(".hero"));
   await click(store, "Stall Info");
   await checkStall(store.getByRole("dialog", { name: "Stall Info" }));

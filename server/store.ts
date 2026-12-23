@@ -8,7 +8,6 @@ import {
 import { dirname } from "node:path";
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { getAuth } from "firebase-admin/auth";
 
 export type Read = {
   get: <T>(path: string) => Promise<T | undefined>;
@@ -92,7 +91,6 @@ export function firebase() {
         : { projectId: "demo-live-paroto" },
     );
   const db = getFirestore(app);
-  const auth = getAuth(app);
   function reads(tx?: FirebaseFirestore.Transaction): Read {
     return {
       async get<T>(path: string) {
@@ -139,5 +137,7 @@ export function firebase() {
         return result;
       }),
   };
-  return { store, auth };
+  // Keep the staff authentication dependency out of the public menu startup.
+  const getAuth = async () => (await import("firebase-admin/auth")).getAuth(app);
+  return { store, getAuth };
 }

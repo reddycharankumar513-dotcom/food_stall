@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import type { Db } from "./store.js";
 import { firebase } from "./store.js";
 import { board, catalog, manage } from "./management.js";
+import { closedCatalog } from "./menu.js";
 import type { Order, Staff } from "../src/model.js";
 import {
   Problem,
@@ -22,9 +23,8 @@ async function getStaff(db: Db, req: IncomingMessage) {
   if (!db.demo) {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     check(token, "Please sign in.", 401);
-    const decoded = await firebase()
-      .auth.verifyIdToken(token, true)
-      .catch(() => null);
+    const auth = await firebase().getAuth();
+    const decoded = await auth.verifyIdToken(token, true).catch(() => null);
     check(decoded, "Sign in again.", 401);
     id = decoded.uid;
   }
@@ -111,9 +111,8 @@ async function handle(db: Db, req: IncomingMessage, input: unknown) {
   }
   return manage(db, me, action, input, now, async (email) => {
     if (db.demo) return createHash("sha256").update(email).digest("hex");
-    const user = await firebase()
-      .auth.getUserByEmail(email)
-      .catch(() => null);
+    const auth = await firebase().getAuth();
+    const user = await auth.getUserByEmail(email).catch(() => null);
     check(
       user && !user.disabled,
       "Create an active Firebase Authentication account for this email first.",
@@ -122,6 +121,16 @@ async function handle(db: Db, req: IncomingMessage, input: unknown) {
   });
 }
 export function api(local?: Db) {
+  const menuOnly =
+    !local && !!process.env.VERCEL && !process.env.FIREBASE_SERVICE_ACCOUNT;
+  function database() {
+    check(
+      !menuOnly,
+      "Stall setup is incomplete. Firebase is required for live orders and staff access.",
+      503,
+    );
+    return local ?? firebase().store;
+  }
   return async (
     req: IncomingMessage & { body?: unknown },
     res: ServerResponse,
@@ -129,14 +138,14 @@ export function api(local?: Db) {
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Cache-Control", "private, no-store");
     try {
-      const db = local ?? firebase().store;
       const photoId = new URL(
         req.url || "/",
         "http://localhost",
       ).searchParams.get("photo");
       if (req.method === "GET" && photoId && /^[0-9a-f]{64}$/.test(photoId)) {
-        const value = (await db.get<{ value: string }>("photos/" + photoId))
-          ?.value;
+        const value = (
+          await database().get<{ value: string }>("photos/" + photoId)
+        )?.value;
         check(value, "Photo unavailable.", 404);
         const [type, bytes] = value.split(";base64,");
         res.setHeader("Content-Type", type.slice(5));
@@ -150,7 +159,7 @@ export function api(local?: Db) {
         process.env.CRON_SECRET &&
         req.headers.authorization === "Bearer " + process.env.CRON_SECRET
       ) {
-        await expire(db, Date.now());
+        await expire(database(), Date.now());
         res.end('{"ok":true}');
         return;
       }
@@ -177,7 +186,10 @@ export function api(local?: Db) {
         }
         body = JSON.parse(Buffer.concat(chunks).toString());
       }
-      const result = await handle(db, req, body);
+      const result =
+        menuOnly && v.action.parse(body).action === "catalog"
+          ? closedCatalog()
+          : await handle(database(), req, body);
       res.end(JSON.stringify(result ?? {}));
     } catch (error) {
       const invalid = error instanceof ZodError || error instanceof SyntaxError;

@@ -58,6 +58,10 @@ Do not put private credentials in `VITE_*`, source files, screenshots or issue r
 
 ## Deploy from GitHub to Vercel
 
+Set `NODE_OPTIONS` to `--experimental-require-module` for Production and Preview in the [Vercel project environment](https://vercel.com/docs/functions/runtimes/node-js/advanced-node-configuration). This lets the Firebase Admin authentication dependency load its ES module. Redeploy after updating the setting.
+
+Until `FIREBASE_SERVICE_ACCOUNT` is configured, Vercel serves only the four built-in dishes with ordering paused. It accepts no reservations, payments, orders or staff requests in this state. Follow the Firebase setup above to enable live operations. A configured database failure never switches to the built-in menu.
+
 Use a private GitHub repository and push the committed project including the lockfile and `.github/workflows/checks.yml`. Import it in Vercel with this directory as the project root, the Vite preset and Node 24. Set production and preview environment variables separately. Add the intended domains to Firebase Auth authorized domains. Redeploy after changing public configuration.
 
 `npm run build` checks TypeScript and builds `dist/`. The Node function in `api/stall.ts` must also be deployed. `vercel.json` supplies staff rewrites, response headers and the daily housekeeping schedule. Locally, `npm run preview` serves a production build alongside the local API. Set `PORT` to change the default port, 5173.

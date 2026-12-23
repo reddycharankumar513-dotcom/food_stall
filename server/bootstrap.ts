@@ -6,7 +6,8 @@ import {
   emptyCampaign,
   defaultTokenSales,
 } from "../src/model.js";
-const { auth, store } = firebase();
+const { getAuth, store } = firebase();
+const auth = await getAuth();
 const user = await auth.getUser(process.env.ADMIN_UID || "");
 if (!user.email || user.disabled)
   throw new Error("Set ADMIN_UID to an active Firebase email account.");

@@ -17,8 +17,14 @@ export async function api<T = unknown>(
     body: JSON.stringify({ ...data, action }),
     signal: AbortSignal.timeout(25000),
   });
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || "Request failed. Try again.");
+  // The hosting platform can return plain text or HTML before the API runs.
+  const unavailable =
+    "The stall service is temporarily unavailable. Please try again.";
+  const result = await response.json().catch(() => {
+    throw Error(unavailable);
+  });
+  if (!response.ok)
+    throw Error(typeof result?.error === "string" ? result.error : unavailable);
   return result;
 }
 export function useLive<T>(topic: string, load: () => Promise<T>) {

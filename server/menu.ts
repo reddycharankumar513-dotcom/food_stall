@@ -1,5 +1,11 @@
 import type { Tx } from "./store.js";
-import type { Item } from "../src/model.js";
+import {
+  defaultTokenSales,
+  emptyCampaign,
+  emptyConfig,
+  type Catalog,
+  type Item,
+} from "../src/model.js";
 import { setItem } from "./orders.js";
 
 const dishes = [
@@ -33,12 +39,14 @@ const dishes = [
   },
 ];
 
+const base = { category: "Parottas", enabled: true, discount: 0, badge: "" };
+
 // Separate inventory IDs keep both curry choices independent through checkout.
-export async function installMenu(t: Tx, demo: boolean) {
-  const base = { category: "Parottas", enabled: true, discount: 0, badge: "" };
+function meals(stock: number) {
+  const items: Item[] = [];
   dishes.forEach((dish, index) => {
     for (const veg of [true, false]) {
-      setItem(t, {
+      items.push({
         ...base,
         id: dish.id + (veg ? "-veg" : "-nonveg"),
         name: dish.name,
@@ -49,10 +57,29 @@ export async function installMenu(t: Tx, demo: boolean) {
         veg,
         curry: true,
         addon: false,
-        stock: demo ? 48 : 0,
+        stock,
       });
     }
   });
+  return items;
+}
+
+// A new deployment can show the published dishes without simulating a database.
+export function closedCatalog(): Catalog {
+  return {
+    config: { ...emptyConfig, open: false, cash: false },
+    items: meals(0),
+    categories: [base.category],
+    campaign: emptyCampaign,
+    tokenSales: { ...defaultTokenSales, active: false },
+    tokens: [],
+    numberedTokens: [],
+    demo: false,
+  };
+}
+
+export async function installMenu(t: Tx, demo: boolean) {
+  for (const item of meals(demo ? 48 : 0)) setItem(t, item);
   if (!(await t.get<Item>("addons/item9"))) {
     setItem(t, {
       ...base,
