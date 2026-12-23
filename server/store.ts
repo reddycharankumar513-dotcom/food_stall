@@ -24,6 +24,10 @@ export type Tx = Read & {
 export interface Db extends Read {
   tx: <T>(work: (t: Tx) => Promise<T>) => Promise<T>;
   demo: boolean;
+  staffAuth?: {
+    verify: (token: string) => Promise<string | undefined>;
+    find: (email: string) => Promise<string | undefined>;
+  };
 }
 export function memory(file?: string): Db {
   let data = new Map<string, object>(
@@ -138,6 +142,18 @@ export function firebase() {
       }),
   };
   // Keep the staff authentication dependency out of the public menu startup.
-  const getAuth = async () => (await import("firebase-admin/auth")).getAuth(app);
+  const getAuth = async () =>
+    (await import("firebase-admin/auth")).getAuth(app);
+  store.staffAuth = {
+    async verify(token) {
+      const auth = await getAuth();
+      return (await auth.verifyIdToken(token, true).catch(() => null))?.uid;
+    },
+    async find(email) {
+      const auth = await getAuth();
+      const user = await auth.getUserByEmail(email).catch(() => null);
+      return user && !user.disabled ? user.uid : undefined;
+    },
+  };
   return { store, getAuth };
 }

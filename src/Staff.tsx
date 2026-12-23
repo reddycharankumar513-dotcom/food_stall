@@ -1,6 +1,6 @@
 import { useEffect, useState, lazy, Suspense, type FormEvent } from "react";
 import { ArrowLeft, ChefHat, LogOut, PanelLeft, RefreshCw } from "lucide-react";
-import { api, connected, useLive, useTask } from "./client";
+import { api, authClient, connected, useLive, useTask } from "./client";
 import { Brand, Field, Notice } from "./ui";
 import { tokenTitle, type Board } from "./model";
 import "./staff.css";
@@ -35,7 +35,7 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
     if (!connected) return;
     let off: (() => void) | undefined,
       active = true;
-    void import("./cloud").then((c) => {
+    void authClient().then((c) => {
       if (active) off = c.observe(set);
     });
     return () => {
@@ -49,7 +49,7 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
     void run(async () => {
       try {
         await (
-          await import("./cloud")
+          await authClient()
         ).login(String(form.get("email")), String(form.get("password")));
       } catch {
         throw Error("Unable to sign in. Check your email and password.");
@@ -90,7 +90,7 @@ function Dashboard({ kitchen }: { kitchen: boolean }) {
   const [mobile, show] = useState(false);
   const logout = () =>
     connected
-      ? void import("./cloud").then((c) => c.logout())
+      ? void authClient().then((c) => c.logout())
       : location.assign("/");
   if (!data || error)
     return (

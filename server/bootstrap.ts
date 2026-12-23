@@ -1,11 +1,5 @@
 import { firebase } from "./store.js";
-import { installMenu } from "./menu.js";
-import {
-  categories,
-  emptyConfig,
-  emptyCampaign,
-  defaultTokenSales,
-} from "../src/model.js";
+import { initializeStall } from "./menu.js";
 const { getAuth, store } = firebase();
 const auth = await getAuth();
 const user = await auth.getUser(process.env.ADMIN_UID || "");
@@ -20,13 +14,7 @@ await store.tx(async (t) => {
     role: "admin",
     active: true,
   });
-  t.put("settings/store", emptyConfig);
-  t.put("settings/token_sales", defaultTokenSales);
-  t.put("lucky_dip_campaigns/current", emptyCampaign);
-  await installMenu(t, false);
-  categories.forEach((name, position) =>
-    t.put("categories/" + position, { name, position }),
-  );
+  await initializeStall(t);
 });
 console.log(
   "LIVE PAROTO initialized. Sign in at /admin to configure and open the stall.",

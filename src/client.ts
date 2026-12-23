@@ -1,5 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-export const connected = !!import.meta.env.VITE_FIREBASE_PROJECT_ID;
+const useSupabase =
+  !!import.meta.env.VITE_SUPABASE_URL &&
+  !!import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+export const connected =
+  useSupabase || !!import.meta.env.VITE_FIREBASE_PROJECT_ID;
+export const authClient = () =>
+  useSupabase ? import("./supabase") : import("./cloud");
 export async function api<T = unknown>(
   action: string,
   data: object = {},
@@ -8,7 +14,7 @@ export async function api<T = unknown>(
     "Content-Type": "application/json",
   };
   if (connected && action !== "catalog") {
-    const token = await (await import("./cloud")).token();
+    const token = await (await authClient()).token();
     if (token) headers.Authorization = "Bearer " + token;
   }
   const response = await fetch("/api/stall", {
@@ -53,13 +59,16 @@ export function useLive<T>(topic: string, load: () => Promise<T>) {
       if (active && (!document.hidden || topic === "staff")) void refresh();
     };
     void refresh();
-    if (connected)
+    if (connected && !useSupabase)
       void import("./cloud")
         .then((c) => {
           if (active) stop = c.watch(topic, tick, tick);
         })
         .catch(tick);
-    const timer = setInterval(tick, connected ? 20000 : 2800);
+    const timer = setInterval(
+      tick,
+      useSupabase ? 5000 : connected ? 20000 : 2800,
+    );
     document.addEventListener("visibilitychange", tick);
     return () => {
       active = false;

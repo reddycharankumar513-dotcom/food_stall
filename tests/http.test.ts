@@ -7,6 +7,8 @@ test("Vercel without Firebase serves a closed menu and rejects all live actions"
   const previous = { ...process.env };
   process.env.VERCEL = "1";
   delete process.env.FIREBASE_SERVICE_ACCOUNT;
+  delete process.env.SUPABASE_DB_URL;
+  delete process.env.POSTGRES_URL;
   t.after(() => {
     process.env = previous;
   });

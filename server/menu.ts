@@ -1,6 +1,7 @@
 import type { Tx } from "./store.js";
 import {
   defaultTokenSales,
+  categories,
   emptyCampaign,
   emptyConfig,
   type Catalog,
@@ -95,4 +96,14 @@ export async function installMenu(t: Tx, demo: boolean) {
     });
   }
   t.put("settings/menu_version", { version: 1 });
+}
+
+export async function initializeStall(t: Tx) {
+  t.put("settings/store", emptyConfig);
+  t.put("settings/token_sales", defaultTokenSales);
+  t.put("lucky_dip_campaigns/current", emptyCampaign);
+  await installMenu(t, false);
+  categories.forEach((name, position) =>
+    t.put("categories/" + position, { name, position }),
+  );
 }

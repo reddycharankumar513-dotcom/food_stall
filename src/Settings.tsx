@@ -747,7 +747,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             <small>
               {data.demo
                 ? "Demo roles stay on this device."
-                : "Use an existing Firebase Authentication email account."}
+                : "Use an existing, confirmed staff login email."}
             </small>
             <Field label="Email">
               <input

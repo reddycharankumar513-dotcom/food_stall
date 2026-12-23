@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { ZodError } from "zod";
 import type { Db } from "./store.js";
 import { firebase } from "./store.js";
+import { supabase, supabaseUrl } from "./supabase.js";
 import { board, catalog, manage } from "./management.js";
 import { closedCatalog } from "./menu.js";
 import type { Order, Staff } from "../src/model.js";
@@ -23,10 +24,9 @@ async function getStaff(db: Db, req: IncomingMessage) {
   if (!db.demo) {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     check(token, "Please sign in.", 401);
-    const auth = await firebase().getAuth();
-    const decoded = await auth.verifyIdToken(token, true).catch(() => null);
-    check(decoded, "Sign in again.", 401);
-    id = decoded.uid;
+    const uid = await db.staffAuth?.verify(token);
+    check(uid, "Sign in again.", 401);
+    id = uid;
   }
   const me = await db.get<Staff>("users/" + id);
   check(me?.active, "No active staff access.", 403);
@@ -111,25 +111,27 @@ async function handle(db: Db, req: IncomingMessage, input: unknown) {
   }
   return manage(db, me, action, input, now, async (email) => {
     if (db.demo) return createHash("sha256").update(email).digest("hex");
-    const auth = await firebase().getAuth();
-    const user = await auth.getUserByEmail(email).catch(() => null);
-    check(
-      user && !user.disabled,
-      "Create an active Firebase Authentication account for this email first.",
-    );
-    return user.uid;
+    const uid = await db.staffAuth?.find(email);
+    check(uid, "Create and confirm a staff login for this email first.");
+    return uid;
   });
 }
 export function api(local?: Db) {
+  const url = supabaseUrl();
   const menuOnly =
-    !local && !!process.env.VERCEL && !process.env.FIREBASE_SERVICE_ACCOUNT;
-  function database() {
+    !local &&
+    !url &&
+    !!process.env.VERCEL &&
+    !process.env.FIREBASE_SERVICE_ACCOUNT;
+  async function database() {
     check(
       !menuOnly,
-      "Stall setup is incomplete. Firebase is required for live orders and staff access.",
+      "Stall setup is incomplete. Connect a database to enable orders and staff access.",
       503,
     );
-    return local ?? firebase().store;
+    if (local) return local;
+    if (url) return supabase(url);
+    return firebase().store;
   }
   return async (
     req: IncomingMessage & { body?: unknown },
@@ -143,9 +145,9 @@ export function api(local?: Db) {
         "http://localhost",
       ).searchParams.get("photo");
       if (req.method === "GET" && photoId && /^[0-9a-f]{64}$/.test(photoId)) {
-        const value = (
-          await database().get<{ value: string }>("photos/" + photoId)
-        )?.value;
+        const db = await database();
+        const value = (await db.get<{ value: string }>("photos/" + photoId))
+          ?.value;
         check(value, "Photo unavailable.", 404);
         const [type, bytes] = value.split(";base64,");
         res.setHeader("Content-Type", type.slice(5));
@@ -159,7 +161,7 @@ export function api(local?: Db) {
         process.env.CRON_SECRET &&
         req.headers.authorization === "Bearer " + process.env.CRON_SECRET
       ) {
-        await expire(database(), Date.now());
+        await expire(await database(), Date.now());
         res.end('{"ok":true}');
         return;
       }
@@ -189,7 +191,7 @@ export function api(local?: Db) {
       const result =
         menuOnly && v.action.parse(body).action === "catalog"
           ? closedCatalog()
-          : await handle(database(), req, body);
+          : await handle(await database(), req, body);
       res.end(JSON.stringify(result ?? {}));
     } catch (error) {
       const invalid = error instanceof ZodError || error instanceof SyntaxError;

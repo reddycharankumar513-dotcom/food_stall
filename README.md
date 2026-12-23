@@ -34,9 +34,22 @@ npm run dev
 
 Open [the menu](http://127.0.0.1:5173/), [staff dashboard](http://127.0.0.1:5173/admin) and [kitchen](http://127.0.0.1:5173/kitchen). The server listens on loopback. The demo uses local administrator access and sample stock counts. It cannot process real payments. Demo UPI codes contain a warning. Use a unique test reference such as DEMO100001.
 
-The demo persists in the ignored file `.local/demo.json`. For a clean session, stop the server and rename that file or set `LP_EPHEMERAL=1` before launching. The Firestore-backed API deployed to Vercel has no demo fallback. Never expose the development server to a public network.
+The demo persists in the ignored file `.local/demo.json`. For a clean session, stop the server and rename that file or set `LP_EPHEMERAL=1` before launching. The API deployed to Vercel has no demo fallback. Never expose the development server to a public network.
 
 ## Connect a real stall
+
+### Supabase
+
+1. In the existing Supabase project, use **Connect → Transaction pooler** to copy the [PostgreSQL connection string](https://supabase.com/docs/guides/database/connecting-to-postgres) on port 6543. Replace the password placeholder with the URL-encoded database password. In Vercel, set the server-only Production variable `SUPABASE_DB_URL`. The Supabase integration's `POSTGRES_URL` also works when `SUPABASE_URL` is set. Use a separate database for previews.
+2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the same project's URL and publishable key. Vercel integration variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or legacy `SUPABASE_ANON_KEY`) also work. Never expose the database URL, a service-role key or a secret key to the browser.
+3. In **Authentication → Users**, create or select the confirmed email/password user who will administer the stall. Copy that user's UUID to the server-only `SUPABASE_ADMIN_UID` in Vercel. Redeploy and visit the homepage. Only the first administrator is provisioned this way. Once verified, remove the variable and manage staff from the dashboard.
+4. In the Supabase SQL editor, run `select path from live_paroto.documents where path = 'settings/store';` to verify the connection. Sign in at `/admin`, enter stock and payment settings, then enable orders when ready. Create and confirm additional users in Supabase Auth before assigning roles in Staff.
+
+The API creates its private `live_paroto.documents` table with row-level security and seeds the four dishes once, with zero stock and orders paused. It needs permission to create the schema and read staff identities in `auth.users`. It does not import local demo orders. Only the Node API reads and writes the table. PostgreSQL transactions serialize reservations and order updates. Staff tokens are verified through [Supabase Auth](https://supabase.com/docs/reference/javascript/auth-getuser).
+
+For local development, copy `.env.example` to `.env.local`, use `LP_MODE=supabase` with a development database, then run `npm run dev`. To run the PostgreSQL integration test, set `LP_TEST_DATABASE_URL` to a fresh, disposable database named `lp_integration` on `127.0.0.1`. Never use a real project for that test.
+
+### Firebase alternative
 
 1. Create a dedicated Firebase project. Enable Firestore in Native mode and Email/Password in Firebase Authentication. Register a web app. Create the first administrator in Authentication and note the UID. Use separate Firebase projects for previews and production.
 2. Deploy the included rules and indexes using `firebase deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID` with an authenticated Firebase CLI. The app's Admin SDK identity needs the project permissions to read Firebase Auth users and read/write stall data. Keep its service account private.
@@ -47,7 +60,7 @@ The demo persists in the ignored file `.local/demo.json`. For a clean session, s
 
 | Variable | Purpose |
 | --- | --- |
-| `LP_MODE=firebase` | Select Firestore for the local Node server. Vercel always uses Firestore |
+| `LP_MODE=firebase` | Select Firestore for the local Node server |
 | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Public Web SDK configuration included at build time |
 | `FIREBASE_SERVICE_ACCOUNT` | Server-only Firebase Admin service account JSON |
 | `ADMIN_UID` | Local one-time bootstrap |
@@ -60,7 +73,7 @@ Do not put private credentials in `VITE_*`, source files, screenshots or issue r
 
 Set `NODE_OPTIONS` to `--experimental-require-module` for Production and Preview in the [Vercel project environment](https://vercel.com/docs/functions/runtimes/node-js/advanced-node-configuration). This lets the Firebase Admin authentication dependency load its ES module. Redeploy after updating the setting.
 
-Until `FIREBASE_SERVICE_ACCOUNT` is configured, Vercel serves only the four built-in dishes with ordering paused. It accepts no reservations, payments, orders or staff requests in this state. Follow the Firebase setup above to enable live operations. A configured database failure never switches to the built-in menu.
+Until a database is configured, Vercel serves only the four built-in dishes with ordering paused. It accepts no reservations, payments, orders or staff requests in this state. A configured database failure never switches to the built-in menu. Configure one backend per environment. Supabase takes precedence when a Supabase database connection string is present.
 
 Use a private GitHub repository and push the committed project including the lockfile and `.github/workflows/checks.yml`. Import it in Vercel with this directory as the project root, the Vite preset and Node 24. Set production and preview environment variables separately. Add the intended domains to Firebase Auth authorized domains. Redeploy after changing public configuration.
 
@@ -81,7 +94,7 @@ On the final domain, print the menu QR from Website settings and scan it on a ph
 
 ## Data and access
 
-Firestore writes are server-only. Browser listeners receive opaque change signals and refresh authorized API data. The local demo uses short polling. If a browser loses its listener the application also refreshes periodically. Firebase Admin validates staff ID tokens and active roles. The backend rejects unexpected origins and rate-limits guest checkout and manual lookups.
+Database writes are server-only. The Supabase client refreshes authorized API data every five seconds. With Firestore, browser listeners receive opaque change signals and the application also refreshes periodically. The local demo uses short polling. The backend checks the configured provider's staff sessions and active roles, rejects unexpected origins and rate-limits guest checkout and manual lookups.
 
 Domain collections are `users`, `menu_items`, `categories`, `addons`, `orders`, `order_items`, `order_events`, `payments`, `refunds`, `lucky_dip_tokens`, `lucky_dip_campaigns`, `lucky_dip_winners`, `inventory`, `expenses`, `settings` and `audit_logs`. Other collections store holds, receipt keys, transaction references, public photos, private proofs, rate limits and change signals. Empty collections appear on first write. A missing token document within the current range means the number is available.
 
