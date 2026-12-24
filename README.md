@@ -44,7 +44,17 @@ Production uses a fresh Prisma Postgres database. Connect the [Prisma Postgres i
 
 The first API request creates the private stall table and seeds the four dishes and Extra Parotta. Stock starts at zero and ordering stays paused. Prior orders, payment records, staff roles and counters are not imported. A missing Prisma link cannot reactivate the old database. An intentional rollback to Supabase requires setting `LP_MODE=supabase` and redeploying. Keep orders paused during any switch. The databases have independent histories and order numbers.
 
-Staff login uses an optional, separate Supabase Auth connection. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and the first confirmed administrator's UUID in `LP_ADMIN_UID`, then redeploy. The administrator must sign in at `/admin` to initialize the first role. Remove `LP_ADMIN_UID` after setup. Other confirmed staff must sign in once before an administrator can assign their role by email. Verified identities alone grant no access. Set inventory and payment options before enabling **Accept orders**.
+**Owner login.** For a fresh Prisma stall without an external sign-in provider, configure `LP_ADMIN_SETUP` as a sensitive, production-only JSON object. Use the intended administrator's lowercase email in `email`, the lowercase SHA-256 hex digest of a cryptographically random one-time code in `digest`, and its expiry in Unix milliseconds in `expires`. Keep the code outside the repository and provide it privately to the owner. The email is a login identifier. No mail is sent. The owner visits `/admin`, enters the code and sets a password of at least 15 characters. This works only while no account or staff role exists. The setup variable can be removed after activation. The password is stored as a salted scrypt hash. Sign out to revoke the browser session.
+
+**External staff login alternative.** Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and the first confirmed administrator's UUID in `LP_ADMIN_UID`, then redeploy. External auth replaces the owner login screen. The administrator must sign in at `/admin` to initialize the first role on an empty stall. Remove `LP_ADMIN_UID` after setup. Other confirmed staff must sign in once before an administrator can assign their role by email. Verified identities alone grant no access.
+
+Set inventory and payment options before enabling **Accept orders**.
+
+#### Expenses and partner shares
+
+Add partners under **Share management** and record opening and later investments. Under **Expenses**, choose the stall or the partner who paid. Net profit equals confirmed sales less refunds and expenses. Current total investments determine how all-time profit and expenses are divided. Any remaining paise go to the largest fractional shares. New investments recalculate those shares while previous payouts remain recorded.
+
+Record reimbursements and profit payouts only after paying the partner separately. The ledger does not send funds. Reimbursements settle out-of-pocket costs and do not deduct expenses again. Export partner balances, activity and expenses from the admin dashboard.
 
 ### Supabase database alternative
 

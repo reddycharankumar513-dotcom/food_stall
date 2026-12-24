@@ -25,6 +25,7 @@ export interface Db extends Read {
   tx: <T>(work: (t: Tx) => Promise<T>) => Promise<T>;
   catalogRead?: () => Promise<Read>;
   demo: boolean;
+  ownerLogin?: boolean;
   staffAuth?: {
     verify: (token: string) => Promise<string | undefined>;
     find: (email: string) => Promise<string | undefined>;

@@ -18,6 +18,7 @@ import {
   updateOrder,
 } from "./orders.js";
 import { gateway } from "./razorpay.js";
+import { ownerRequest, ownerSession } from "./owner.js";
 import * as v from "./validation.js";
 
 // Log only known diagnostic codes. Driver messages can contain credentials.
@@ -40,9 +41,10 @@ async function getStaff(db: Db, req: IncomingMessage) {
   let id = "demo";
   if (!db.demo) {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-    check(token, "Please sign in.", 401);
-    const uid = await db.staffAuth?.verify(token);
-    check(uid, "Sign in again.", 401);
+    const uid = token
+      ? await db.staffAuth?.verify(token)
+      : await ownerSession(db, req);
+    check(uid, token ? "Sign in again." : "Please sign in.", 401);
     id = uid;
   }
   const me = await db.get<Staff>("users/" + id);
@@ -68,13 +70,31 @@ async function throttle(
       counter && now - counter.start < 60000
         ? counter
         : { start: now, hits: 0 };
-    check(item.hits++ < 30, "Please wait a minute and try again.", 429);
+    check(
+      item.hits++ < (action === "owner" ? 6 : 30),
+      "Please wait a minute and try again.",
+      429,
+    );
     t.put(path, item);
   });
 }
-async function handle(db: Db, req: IncomingMessage, input: unknown) {
+async function handle(
+  db: Db,
+  req: IncomingMessage,
+  res: ServerResponse,
+  input: unknown,
+) {
   const now = Date.now();
   const { action } = v.action.parse(input);
+  if (
+    ["staffSession", "ownerLogin", "ownerActivate", "ownerLogout"].includes(
+      action,
+    )
+  ) {
+    if (action === "ownerLogin" || action === "ownerActivate")
+      await throttle(db, req, "owner", now);
+    return ownerRequest(db, req, res, action, input);
+  }
   if (
     ["reserve", "place", "gateway", "verify"].includes(action) ||
     (action === "track" && !v.track.parse(input).key)
@@ -212,7 +232,7 @@ export function api(local?: Db) {
       const result =
         menuOnly && v.action.parse(body).action === "catalog"
           ? closedCatalog()
-          : await handle(await database(), req, body);
+          : await handle(await database(), req, res, body);
       res.end(JSON.stringify(result ?? {}));
     } catch (error) {
       const invalid = error instanceof ZodError || error instanceof SyntaxError;

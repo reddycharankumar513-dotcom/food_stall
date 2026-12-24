@@ -238,6 +238,7 @@ export async function postgresStore(
     console.info("LIVE PAROTO Prisma Postgres ready");
   const db: Db = {
     demo: false,
+    ownerLogin: prisma,
     ...reads(table, (sql, args) => pool.query(sql, args)),
     tx: (work) => transaction(pool, (client) => changes(table, client, work)),
     async catalogRead() {

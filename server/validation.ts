@@ -139,9 +139,23 @@ export const campaign = z
     "Last token cannot exceed 999999.",
   );
 export const expense = z.object({
+  partnerId: z.union([z.uuid(), z.literal("")]).optional(),
+  key: z.uuid().optional(),
   category: z.enum(expenseTypes),
   amount: number.min(1),
   note: text,
+});
+export const partner = z.object({
+  name: field.max(70),
+  amount: number,
+  key: z.uuid(),
+});
+export const partnerEntry = z.object({
+  partnerId: z.uuid(),
+  kind: z.enum(["investment", "reimbursement", "payout"]),
+  amount: number.min(1),
+  note: text,
+  key: z.uuid(),
 });
 export const staff = z.object({
   email: z.email(),

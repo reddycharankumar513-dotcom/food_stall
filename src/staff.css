@@ -1,3 +1,76 @@
+.shares h3 {
+  font-size: 21px;
+}
+.shares .toolbar {
+  align-items: center;
+}
+.share-bar {
+  display: flex;
+  overflow: hidden;
+  border-radius: 14px;
+  height: 12px;
+}
+.partner-row {
+  border-top: 1px solid var(--line);
+  padding: 18px 0 6px;
+}
+.partner-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  margin-right: 9px;
+}
+.partner-figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.partner-figures dt {
+  color: #76594b;
+  font-size: 13px;
+}
+.partner-figures dd {
+  font-weight: 800;
+  font-size: 18px;
+}
+.shares .soft {
+  font-size: 14px;
+  gap: 6px;
+}
+@media (max-width: 700px) {
+  .partner-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shares .toolbar {
+    width: 100%;
+  }
+  .shares .toolbar button {
+    flex-grow: 1;
+  }
+}
+.staff-login {
+  min-height: 100dvh;
+  background: var(--cream);
+  padding: 24px 16px;
+}
+.staff-login form.panel {
+  width: min(100%, 438px);
+  text-align: left;
+  padding: clamp(20px, 5vw, 34px);
+  box-shadow: 0 12px 48px #4c220a0c;
+}
+.staff-login h2 {
+  font-size: 29px;
+  margin: 6px 0;
+}
+.staff-login p,
+.staff-login small {
+  color: #785d4e;
+}
+.staff-login .field input {
+  font-size: 16px;
+}
 .dashboard {
   display: grid;
   grid-template-columns: 225px minmax(0, 1fr);

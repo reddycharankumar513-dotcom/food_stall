@@ -1,4 +1,5 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
+import { shareSummary, entryLabels } from "../src/partnerLedger.js";
 import {
   foodLines,
   inTokenRange,
@@ -12,6 +13,8 @@ import type {
   Expense,
   Item,
   Order,
+  Partner,
+  PartnerEntry,
   Staff,
   Token,
 } from "../src/model.js";
@@ -117,18 +120,23 @@ export async function board(db: Db, me: Staff, kitchen = false) {
         })),
     };
   const admin = me.role === "admin";
-  const [data, expenses, logs, staff, winners] = await Promise.all([
-    catalog(db, true),
-    admin ? db.list<Expense>("expenses") : [],
-    admin ? db.list<Entry>("audit_logs") : [],
-    admin ? db.list<Staff>("users") : [],
-    admin ? db.list<Campaign>("lucky_dip_winners") : [],
-  ]);
+  const [data, expenses, logs, staff, winners, partners, partnerEntries] =
+    await Promise.all([
+      catalog(db, true),
+      admin ? db.list<Expense>("expenses") : [],
+      admin ? db.list<Entry>("audit_logs") : [],
+      admin ? db.list<Staff>("users") : [],
+      admin ? db.list<Campaign>("lucky_dip_winners") : [],
+      admin ? db.list<Partner>("partners") : [],
+      admin ? db.list<PartnerEntry>("partner_entries") : [],
+    ]);
   return {
     ...data,
     me,
     orders,
     expenses,
+    partners,
+    partnerEntries,
     logs: logs.sort((a, b) => b.created - a.created),
     staff,
     winners,
@@ -193,9 +201,69 @@ export async function manage(
         qr: photo(t, cfg.qr),
       });
       detail = cfg.open ? "Ordering open" : "Ordering paused";
+    } else if (action === "partner") {
+      const { key: id, name, amount } = v.partner.parse(input);
+      if (await t.get("partners/" + id)) return { ok: true };
+      const partners = await t.list<Partner>("partners");
+      check(
+        !partners.some((p) => p.name.toLowerCase() === name.toLowerCase()),
+        "That partner is already on the list.",
+      );
+      t.put("partners/" + id, { id, name, created: now });
+      if (amount)
+        t.put("partner_entries/" + id, {
+          id,
+          partnerId: id,
+          amount,
+          kind: "investment",
+          note: "Opening investment",
+          created: now,
+        });
+      detail = name + " · " + amount / 100 + " INR invested";
+    } else if (action === "partnerEntry") {
+      const { key: id, ...entry } = v.partnerEntry.parse(input);
+      if (await t.get("partner_entries/" + id)) return { ok: true };
+      const partner = await t.get<Partner>("partners/" + entry.partnerId);
+      check(partner, "Choose a partner.");
+      if (entry.kind !== "investment") {
+        const [orders, expenses, partners, entries] = await Promise.all([
+          t.list<Order>("orders"),
+          t.list<Expense>("expenses"),
+          t.list<Partner>("partners"),
+          t.list<PartnerEntry>("partner_entries"),
+        ]);
+        const row = shareSummary(orders, expenses, partners, entries).rows.find(
+          (p) => p.id === entry.partnerId,
+        );
+        check(row, "Choose a partner.");
+        if (entry.kind === "reimbursement")
+          check(
+            entry.amount <= row.due,
+            "Amount exceeds the unpaid expense balance.",
+          );
+        else
+          check(
+            entry.amount <= row.payable,
+            "Amount exceeds the available profit share.",
+          );
+      }
+      t.put("partner_entries/" + id, { ...entry, id, created: now });
+      detail =
+        entryLabels[entry.kind] +
+        " · " +
+        partner.name +
+        " · " +
+        entry.amount / 100 +
+        " INR";
     } else if (action === "expense") {
-      const data = v.expense.parse(input);
-      const id = randomUUID();
+      const { key, ...data } = v.expense.parse(input);
+      const id = key ?? randomUUID();
+      if (key && (await t.get("expenses/" + id))) return { ok: true };
+      if (data.partnerId)
+        check(
+          await t.get("partners/" + data.partnerId),
+          "Choose who paid this expense.",
+        );
       t.put("expenses/" + id, { ...data, id, created: now });
       detail = data.category + " ₹" + data.amount / 100;
     } else if (action === "staff") {
@@ -275,7 +343,8 @@ export async function manage(
       }
     } else check(false, "Unknown operation.", 400);
     audit(t, me.email, action, detail, now);
-    if (!["expense", "staff"].includes(action)) signal(t);
+    if (!["expense", "staff", "partner", "partnerEntry"].includes(action))
+      signal(t);
     return { ok: true };
   });
 }

@@ -174,8 +174,18 @@ export type KitchenOrder = Pick<
   "id" | "orderId" | "pickup" | "instructions" | "lines" | "created" | "stage"
 >;
 export type Expense = {
+  partnerId?: string;
   id: string;
   category: string;
+  amount: number;
+  note: string;
+  created: number;
+};
+export type Partner = { id: string; name: string; created: number };
+export type PartnerEntry = {
+  id: string;
+  partnerId: string;
+  kind: "investment" | "reimbursement" | "payout";
   amount: number;
   note: string;
   created: number;
@@ -203,6 +213,8 @@ export type Board = Catalog & {
   staff: Staff[];
   orders: Order[];
   expenses: Expense[];
+  partners: Partner[];
+  partnerEntries: PartnerEntry[];
   logs: Entry[];
   winners: (Campaign & { created: number })[];
 };

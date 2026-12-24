@@ -491,6 +491,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
   const [q, search] = useState("");
   const [success, notice] = useState("");
   const [revision, reset] = useState(0);
+  const [expenseKey, setExpenseKey] = useState(() => crypto.randomUUID());
   const close = () => {
     setEdit(undefined);
     assign(undefined);
@@ -500,6 +501,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
     notice("");
     void run(async () => {
       await api(action, body);
+      if (action === "expense") setExpenseKey(crypto.randomUUID());
       close();
       await refresh();
       reset((r) => r + 1);
@@ -520,6 +522,16 @@ export default function Settings({ page, data, refresh }: PanelProps) {
   );
   const match = (value: string) =>
     value.toLowerCase().includes(q.trim().toLowerCase());
+  const payer = (id?: string) =>
+    data.partners.find((p) => p.id === id)?.name ?? "Stall";
+  const expenses =
+    page === "Expenses"
+      ? data.expenses
+          .filter((e) =>
+            match([e.category, e.note, payer(e.partnerId)].join(" ")),
+          )
+          .sort((a, b) => b.created - a.created)
+      : [];
   const customers = new Map<
     string,
     { name: string; count: number; paid: number }
@@ -652,12 +664,49 @@ export default function Settings({ page, data, refresh }: PanelProps) {
       )}
       {page === "Expenses" && (
         <>
+          <div className="panel row flex-wrap">
+            <div>
+              <small>
+                {q ? "Matching expenses" : "Total expenditure"} ·{" "}
+                {expenses.length} entries
+              </small>
+              <h3>{money(expenses.reduce((n, e) => n + e.amount, 0))}</h3>
+            </div>
+            <button
+              className="secondary"
+              disabled={!expenses.length}
+              onClick={() =>
+                csv("expenses", [
+                  [
+                    "Date (IST)",
+                    "Category",
+                    "Paid by",
+                    "Amount INR",
+                    "Details",
+                  ],
+                  ...expenses.map((e) => [
+                    when(e.created),
+                    e.category,
+                    payer(e.partnerId),
+                    (e.amount / 100).toFixed(2),
+                    e.note,
+                  ]),
+                ])
+              }
+            >
+              Export expenses
+            </button>
+          </div>
           <form
             key={revision}
             className="panel toolbar"
             onSubmit={(e) => {
               const f = values(e);
-              save("expense", { ...f, amount: rupees(f.amount) });
+              save("expense", {
+                ...f,
+                key: expenseKey,
+                amount: rupees(f.amount),
+              });
             }}
           >
             <Field label="Category">
@@ -668,6 +717,16 @@ export default function Settings({ page, data, refresh }: PanelProps) {
               </select>
             </Field>
             <NumberInput label="Amount (₹)" name="amount" min={0.01} decimal />
+            <Field label="Paid by">
+              <select name="partnerId">
+                <option value="">Stall</option>
+                {data.partners.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="Details">
               <input name="note" maxLength={140} />
             </Field>
@@ -676,17 +735,16 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             </button>
           </form>
           <div className="panel">
-            {data.expenses
-              .filter((e) => match(e.category + " " + e.note))
-              .sort((a, b) => b.created - a.created)
-              .map((e) => (
-                <div className="record" key={e.id}>
-                  <small>{when(e.created)}</small>
-                  <b>{e.category}</b>
-                  <span className="grow">{e.note}</span>
-                  <b>{money(e.amount)}</b>
-                </div>
-              ))}
+            {!expenses.length && <p className="muted">No expenses found.</p>}
+            {expenses.map((e) => (
+              <div className="record" key={e.id}>
+                <small>{when(e.created)}</small>
+                <b>{e.category}</b>
+                <span className="status">Paid by {payer(e.partnerId)}</span>
+                <span className="grow">{e.note}</span>
+                <b>{money(e.amount)}</b>
+              </div>
+            ))}
           </div>
         </>
       )}

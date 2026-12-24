@@ -5,6 +5,7 @@ import { Brand, Field, Notice } from "./ui";
 import { tokenTitle, type Board } from "./model";
 import "./staff.css";
 const Operations = lazy(() => import("./Operations"));
+const Shares = lazy(() => import("./Shares"));
 const Settings = lazy(() => import("./Settings"));
 const Reports = lazy(() => import("./Reports"));
 export type PanelProps = {
@@ -22,6 +23,7 @@ const pages = [
   "Payments",
   "Revenue",
   "Expenses",
+  "Share management",
   "Customers",
   "Staff",
   "Reports",
@@ -30,15 +32,16 @@ const pages = [
 ];
 export default function Staff({ kitchen }: { kitchen: boolean }) {
   const [signed, set] = useState(false);
-  const [demo, setDemo] = useState<boolean>();
+  type Mode = "activate" | "login" | "demo" | "signed" | "unavailable";
+  const [mode, setMode] = useState<Mode>();
   const { run, error, busy } = useTask();
   useEffect(() => {
     let off: (() => void) | undefined,
       active = true;
     void run(async () => {
       if (!connected) {
-        const catalog = await api<{ demo: boolean }>("catalog");
-        if (active) setDemo(catalog.demo);
+        const state = await api<{ mode: Mode }>("staffSession");
+        if (active) setMode(state.mode);
       } else {
         const client = await authClient();
         if (active) off = client.observe(set);
@@ -49,7 +52,7 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
       off?.();
     };
   }, []);
-  if (!connected && !demo)
+  if (!connected && (!mode || mode === "unavailable"))
     return (
       <main className="loading">
         <div className="panel stack">
@@ -61,12 +64,12 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
                 Retry
               </button>
             </>
-          ) : demo === false ? (
+          ) : mode === "unavailable" ? (
             <>
               <h2>Staff sign-in needs setup</h2>
               <p>
-                Ask the stall owner to connect staff sign-in before taking
-                orders or confirming payments.
+                The admin setup code is missing or expired. Request a new code
+                from the stall owner.
               </p>
               <a className="secondary" href="/">
                 Back to menu
@@ -78,10 +81,22 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
         </div>
       </main>
     );
+  const activate = mode === "activate";
   function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     void run(async () => {
+      if (!connected) {
+        if (activate && form.get("password") !== form.get("confirm"))
+          throw Error("Passwords do not match.");
+        await api(activate ? "ownerActivate" : "ownerLogin", {
+          email: form.get("email"),
+          password: form.get("password"),
+          code: form.get("code"),
+        });
+        setMode("signed");
+        return;
+      }
       try {
         await (
           await authClient()
@@ -91,47 +106,113 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
       }
     });
   }
-  return signed || demo ? (
-    <Dashboard kitchen={kitchen} />
+  return signed || mode === "demo" || mode === "signed" ? (
+    <Dashboard
+      kitchen={kitchen}
+      demo={mode === "demo"}
+      signOut={() => setMode("login")}
+    />
   ) : (
-    <main className="loading">
+    <main className="loading staff-login">
       <form className="panel stack text-left" onSubmit={login}>
         <Brand />
-        <h2>Staff sign in</h2>
+        <div>
+          <h2>
+            {activate
+              ? "Set up admin login"
+              : connected
+                ? "Staff sign in"
+                : "Admin sign in"}
+          </h2>
+          {activate && (
+            <p>
+              Use your one-time setup code to create a password for this stall.
+            </p>
+          )}
+        </div>
         <Field label="Email">
           <input type="email" name="email" autoComplete="email" required />
         </Field>
-        <Field label="Password">
+        {activate && (
+          <Field label="One-time setup code">
+            <input
+              name="code"
+              type="password"
+              required
+              autoComplete="one-time-code"
+              maxLength={128}
+            />
+          </Field>
+        )}
+        <Field label={activate ? "New password" : "Password"}>
           <input
             name="password"
             type="password"
-            autoComplete="current-password"
+            minLength={activate ? 15 : undefined}
+            maxLength={256}
+            autoComplete={activate ? "new-password" : "current-password"}
             required
           />
         </Field>
+        {activate && (
+          <>
+            <small>Use at least 15 characters. A passphrase works well.</small>
+            <Field label="Confirm password">
+              <input
+                name="confirm"
+                type="password"
+                required
+                autoComplete="new-password"
+                maxLength={256}
+              />
+            </Field>
+          </>
+        )}
         <Notice error={error} />
         <button className="primary" disabled={busy}>
-          Sign in
+          {busy
+            ? "Please wait…"
+            : activate
+              ? "Create password and sign in"
+              : "Sign in"}
         </button>
+        <a className="link text-center" href="/">
+          Back to menu
+        </a>
       </form>
     </main>
   );
 }
-function Dashboard({ kitchen }: { kitchen: boolean }) {
+function Dashboard({
+  kitchen,
+  demo,
+  signOut,
+}: {
+  kitchen: boolean;
+  demo: boolean;
+  signOut: () => void;
+}) {
   const { data, error, refresh } = useLive<Board>("staff", () =>
     api("board", { kitchen }),
   );
   const [view, go] = useState("");
   const [mobile, show] = useState(false);
+  const { run, error: logoutError, busy } = useTask();
   const logout = () =>
-    connected
-      ? void authClient().then((c) => c.logout())
-      : location.assign("/");
+    void run(async () => {
+      if (demo) location.assign("/");
+      else if (connected) await (await authClient()).logout();
+      else {
+        await api("ownerLogout");
+        signOut();
+      }
+    });
   if (!data || error)
     return (
       <div className="loading">
         <Brand />
         <Notice error={error} />
+        <Notice error={logoutError} />
         {error ? (
           <>
             <button className="primary" onClick={refresh}>
@@ -161,7 +242,9 @@ function Dashboard({ kitchen }: { kitchen: boolean }) {
     ? Operations
     : ["Revenue", "Reports", "Overview"].includes(page)
       ? Reports
-      : Settings;
+      : page === "Share management"
+        ? Shares
+        : Settings;
   return (
     <div className={"dashboard " + (page === "Kitchen" ? "kds" : "")}>
       {page !== "Kitchen" && (
@@ -214,7 +297,8 @@ function Dashboard({ kitchen }: { kitchen: boolean }) {
               <RefreshCw size={17} />
             </button>
             <button
-              title={connected ? "Sign out" : "Exit demo"}
+              title={demo ? "Exit demo" : "Sign out"}
+              disabled={busy}
               className="icon"
               onClick={logout}
             >
@@ -222,6 +306,7 @@ function Dashboard({ kitchen }: { kitchen: boolean }) {
             </button>
           </div>
         </div>
+        <Notice error={logoutError} />
         {mobile && (
           <button
             className="scrim"

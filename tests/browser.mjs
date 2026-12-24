@@ -2,6 +2,7 @@
 import { preview } from "vite";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
 import { memory } from "../server/store.ts";
 import { seedDemo } from "../server/demo.ts";
 import { api } from "../server/http.ts";
@@ -15,7 +16,7 @@ await db.tx(async (t) =>
     active: true,
   }),
 );
-const endpoint = api(db);
+let endpoint = api(db);
 const server = await preview({
   configFile: false,
   preview: { host: "127.0.0.1", port: 5187, strictPort: true },
@@ -69,13 +70,44 @@ try {
   await outage.close();
   const unconfigured = await browser.newPage();
   await unconfigured.route("**/api/stall", (route) => {
-    assert.equal(route.request().postDataJSON().action, "catalog");
-    return route.fulfill({ json: { demo: false } });
+    assert.equal(route.request().postDataJSON().action, "staffSession");
+    return route.fulfill({ json: { mode: "unavailable" } });
   });
   await unconfigured.goto("http://127.0.0.1:5187/admin");
   await unconfigured.getByText("Staff sign-in needs setup").waitFor();
   assert.equal(await unconfigured.getByText("Sign out").count(), 0);
   await unconfigured.close();
+  const isolated = { ...memory(), demo: false, ownerLogin: true };
+  await seedDemo(isolated);
+  const setupCode = randomUUID(),
+    testPassword = randomUUID();
+  const testEmail = "owner@example.test";
+  process.env.LP_ADMIN_SETUP = JSON.stringify({
+    email: testEmail,
+    digest: createHash("sha256").update(setupCode).digest("hex"),
+    expires: Date.now() + 60000,
+  });
+  endpoint = api(isolated);
+  const owner = await setup("/admin", 390);
+  await owner.getByText("Set up admin login").waitFor();
+  await input(owner, "email", testEmail);
+  await input(owner, "code", setupCode);
+  await input(owner, "password", testPassword);
+  await input(owner, "confirm", testPassword);
+  await click(owner, "Create password and sign in");
+  await owner.getByRole("heading", { name: "Overview" }).waitFor();
+  await owner.reload();
+  await owner.getByRole("heading", { name: "Overview" }).waitFor();
+  await click(owner, "Sign out");
+  await owner.getByText("Admin sign in").waitFor();
+  await input(owner, "email", testEmail);
+  await input(owner, "password", testPassword);
+  await click(owner, "Sign in");
+  await owner.getByRole("heading", { name: "Overview" }).waitFor();
+  await owner.close();
+  delete process.env.LP_ADMIN_SETUP;
+  endpoint = api(db);
+  console.log("Owner setup, sign-in, session persistence and sign-out passed");
   const store = await setup("/", 390);
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
@@ -416,11 +448,50 @@ try {
   await row.getByText(/0 available/).waitFor();
   await row.getByText("Remove").click();
   await row.waitFor({ state: "detached" });
+  await click(admin, "Share management");
+  for (const [name, amount] of [
+    ["Partner A", "300"],
+    ["Partner B", "100"],
+  ]) {
+    await click(admin, "Add partner");
+    await input(admin, "name", name);
+    await input(admin, "amount", amount);
+    await click(admin, "Save partner");
+    await admin.locator(".partner-row").filter({ hasText: name }).waitFor();
+  }
+  const partnerA = admin
+    .locator(".partner-row")
+    .filter({ hasText: "Partner A" });
+  await partnerA.getByText("75.00% share").waitFor();
   await click(admin, "Expenses");
+  await admin
+    .locator('select[name="partnerId"]')
+    .selectOption({ label: "Partner A" });
   await input(admin, "amount", "2.50");
   await input(admin, "note", "Test packaging");
   await click(admin, "Record expense");
   await admin.getByText("Test packaging").last().waitFor();
+  await admin.getByText("Paid by Partner A").waitFor();
+  await click(admin, "Share management");
+  await partnerA.getByText("Record reimbursement").click();
+  await input(admin, "amount", "2.50");
+  await click(admin, "Save entry");
+  await admin.getByText("Expense reimbursement recorded").waitFor();
+  await partnerA.getByText("Record payout").click();
+  await input(admin, "amount", "10");
+  await click(admin, "Save entry");
+  await admin.getByText("Profit payout recorded").waitFor();
+  await admin.setViewportSize({ width: 375, height: 800 });
+  assert.equal(
+    await admin.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    ),
+    false,
+  );
+  await admin.setViewportSize({ width: 1300, height: 900 });
+  console.log(
+    "Mobile share management, investment ratios, partner expenses, reimbursement and payout passed",
+  );
   await click(admin, "Reports");
   await admin
     .locator(".metrics")
