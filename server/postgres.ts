@@ -185,15 +185,12 @@ export async function postgresStore(
     ? "public.live_paroto_documents"
     : "live_paroto.documents";
   await transaction(pool, async (client) => {
-    const existing = await client.query(
-      "select to_regclass($1) as name, has_database_privilege(current_database(), 'CREATE') as can_create_schema",
-      [table],
-    );
+    const existing = await client.query("select to_regclass($1) as name", [
+      table,
+    ]);
     if (!existing.rows[0].name) {
       if (!prisma)
         await client.query("create schema if not exists live_paroto");
-      else if (!existing.rows[0].can_create_schema && process.env.VERCEL)
-        console.info("LIVE PAROTO Prisma schema creation restricted");
       await client.query(`
         create table ${table} (
           path text primary key,
@@ -201,10 +198,25 @@ export async function postgresStore(
         );
         create index live_paroto_documents_collection on ${table} (split_part(path, '/', 1));
         alter table ${table} enable row level security;
-        revoke all on ${table} from public;
       `);
-      await changes(table, client, initializeStall);
+      if (!prisma)
+        await client.query("revoke all on live_paroto.documents from public");
     }
+    // The managed Prisma role cannot issue REVOKE. Verify the actual table
+    // ACL instead, before seeding or opening even an existing stall.
+    if (prisma) {
+      const access = await client.query(
+        `select c.relrowsecurity and not exists (
+           select 1 from pg_catalog.aclexplode(
+             coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))
+           ) a where a.grantee = 0
+         ) as private from pg_catalog.pg_class c where c.oid = to_regclass($1)`,
+        [table],
+      );
+      if (access.rows[0]?.private !== true)
+        throw new Error("Stall table must be private with row-level security.");
+    }
+    if (!existing.rows[0].name) await changes(table, client, initializeStall);
     // Bootstrap only an explicitly selected, confirmed Auth user. A public
     // signup can never grant itself staff privileges.
     const uid = !prisma && process.env.SUPABASE_ADMIN_UID;
