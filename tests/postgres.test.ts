@@ -101,6 +101,31 @@ test(
     await pool.query(
       "alter schema live_paroto rename to previous_stall; alter schema auth rename to previous_auth",
     );
+    // Only the disposable loopback fixture gets this unprivileged test role.
+    await pool.query(
+      "create role lp_test_writer nologin; grant usage, create on schema public to lp_test_writer",
+    );
+    // A failed pool.query discards its connection, so restrict every new session.
+    const limited = new URL(connection!);
+    limited.searchParams.set("options", "-c role=lp_test_writer");
+    const restricted = createPool(limited.toString());
+    try {
+      await assert.rejects(restricted.query("create schema live_paroto"), {
+        code: "42501",
+      });
+      const fresh = await postgresStore(restricted, "prisma");
+      assert.equal((await catalog(fresh)).items.length, 9);
+      assert.equal(
+        (
+          await restricted.query(
+            "select tableowner from pg_tables where schemaname='public' and tablename='live_paroto_documents'",
+          )
+        ).rows[0].tableowner,
+        "lp_test_writer",
+      );
+    } finally {
+      await restricted.end();
+    }
     const db = await postgresStore(pool, "prisma");
     assert.deepEqual(await db.list("users"), []);
     assert.deepEqual(await db.list("orders"), []);
@@ -177,7 +202,7 @@ test(
     assert.equal(
       (
         await pool.query(
-          "select relrowsecurity from pg_class where oid='live_paroto.documents'::regclass",
+          "select relrowsecurity from pg_class where oid='public.live_paroto_documents'::regclass",
         )
       ).rows[0].relrowsecurity,
       true,

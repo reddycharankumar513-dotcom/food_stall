@@ -63,13 +63,14 @@ export function createPool(connectionString: string) {
 }
 
 type Query = (sql: string, params?: unknown[]) => Promise<QueryResult>;
-function reads(query: Query): Read {
+// Identifiers come only from this fixed list, never the environment or a request.
+type Table = "live_paroto.documents" | "public.live_paroto_documents";
+function reads(table: Table, query: Query): Read {
   return {
     async get<T>(path: string) {
-      const result = await query(
-        "select data from live_paroto.documents where path = $1",
-        [path],
-      );
+      const result = await query(`select data from ${table} where path = $1`, [
+        path,
+      ]);
       return result.rows[0]?.data as T | undefined;
     },
     async list<T>(
@@ -83,7 +84,7 @@ function reads(query: Query): Read {
           " $4::jsonb"
         : "";
       const result = await query(
-        "select data from live_paroto.documents where split_part(path, '/', 1) = $1" +
+        `select data from ${table} where split_part(path, '/', 1) = $1` +
           condition +
           " limit $2",
         [
@@ -105,14 +106,20 @@ async function transaction<T>(
 ) {
   const client = await pool.connect();
   let failed = false;
+  let step = "begin";
   try {
     await client.query("begin");
+    step = "timeout";
     await client.query("set local lock_timeout = '8s'");
+    step = "lock";
     await client.query("select pg_advisory_xact_lock(127935, 1)");
+    step = "work";
     const result = await work(client);
     await client.query("commit");
     return result;
   } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "42501")
+      console.error("LIVE PAROTO database permission denied at", step);
     await client.query("rollback").catch(() => {
       failed = true;
     });
@@ -122,12 +129,16 @@ async function transaction<T>(
   }
 }
 
-async function changes<T>(client: PoolClient, work: (t: Tx) => Promise<T>) {
+async function changes<T>(
+  table: Table,
+  client: PoolClient,
+  work: (t: Tx) => Promise<T>,
+) {
   const writes = new Map<string, object | null>();
   // Some order operations read several documents in parallel. A transaction
   // owns one pg connection, so queue those reads on that same connection.
   let queue = Promise.resolve();
-  const read = reads((sql, args) => {
+  const read = reads(table, (sql, args) => {
     const next = queue.then(() => client.query(sql, args));
     queue = next.then(
       () => {},
@@ -151,13 +162,12 @@ async function changes<T>(client: PoolClient, work: (t: Tx) => Promise<T>) {
     if (data === null) removed.push(path);
     else upserts[path] = data;
   if (removed.length)
-    await client.query(
-      "delete from live_paroto.documents where path = any($1::text[])",
-      [removed],
-    );
+    await client.query(`delete from ${table} where path = any($1::text[])`, [
+      removed,
+    ]);
   if (writes.size > removed.length)
     await client.query(
-      `insert into live_paroto.documents (path, data)
+      `insert into ${table} (path, data)
        select key, value from jsonb_each($1::jsonb)
        on conflict (path) do update set data = excluded.data`,
       [JSON.stringify(upserts)],
@@ -170,28 +180,36 @@ export async function postgresStore(
   provider: Provider,
 ): Promise<Db> {
   const prisma = provider === "prisma";
+  // Use the existing Prisma schema without requesting database-wide CREATE.
+  const table: Table = prisma
+    ? "public.live_paroto_documents"
+    : "live_paroto.documents";
   await transaction(pool, async (client) => {
     const existing = await client.query(
-      "select to_regclass('live_paroto.documents') as name",
+      "select to_regclass($1) as name, has_database_privilege(current_database(), 'CREATE') as can_create_schema",
+      [table],
     );
     if (!existing.rows[0].name) {
+      if (!prisma)
+        await client.query("create schema if not exists live_paroto");
+      else if (!existing.rows[0].can_create_schema && process.env.VERCEL)
+        console.info("LIVE PAROTO Prisma schema creation restricted");
       await client.query(`
-        create schema if not exists live_paroto;
-        create table live_paroto.documents (
+        create table ${table} (
           path text primary key,
           data jsonb not null check (jsonb_typeof(data) = 'object')
         );
-        create index documents_collection on live_paroto.documents (split_part(path, '/', 1));
-        alter table live_paroto.documents enable row level security;
-        revoke all on live_paroto.documents from public;
+        create index live_paroto_documents_collection on ${table} (split_part(path, '/', 1));
+        alter table ${table} enable row level security;
+        revoke all on ${table} from public;
       `);
-      await changes(client, initializeStall);
+      await changes(table, client, initializeStall);
     }
     // Bootstrap only an explicitly selected, confirmed Auth user. A public
     // signup can never grant itself staff privileges.
     const uid = !prisma && process.env.SUPABASE_ADMIN_UID;
     if (uid) {
-      await changes(client, async (t) => {
+      await changes(table, client, async (t) => {
         if ((await t.list("users", undefined, 1)).length) return;
         const result = await client.query(
           "select email from auth.users where id=$1 and email_confirmed_at is not null and deleted_at is null",
@@ -208,12 +226,12 @@ export async function postgresStore(
     console.info("LIVE PAROTO Prisma Postgres ready");
   const db: Db = {
     demo: false,
-    ...reads((sql, args) => pool.query(sql, args)),
-    tx: (work) => transaction(pool, (client) => changes(client, work)),
+    ...reads(table, (sql, args) => pool.query(sql, args)),
+    tx: (work) => transaction(pool, (client) => changes(table, client, work)),
     async catalogRead() {
       // One consistent menu snapshot per refresh. No customer or staff records.
       const { rows } = await pool.query(
-        `select path, data from live_paroto.documents
+        `select path, data from ${table}
          where path in ('settings/store','settings/token_sales','lucky_dip_campaigns/current')
          or split_part(path, '/', 1) in ('menu_items','addons','categories','numbered_tokens','lucky_dip_tokens')`,
       );
@@ -262,7 +280,7 @@ export async function postgresStore(
       async find(email) {
         if (prisma) {
           const { rows } = await pool.query(
-            `select data->>'id' as id from live_paroto.documents
+            `select data->>'id' as id from public.live_paroto_documents
              where split_part(path, '/', 1) = 'staff_identities'
              and lower(data->>'email') = lower($1) limit 2`,
             [email],
