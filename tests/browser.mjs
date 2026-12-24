@@ -67,6 +67,15 @@ try {
   await click(outage, "Try again");
   await outage.locator(".card").first().waitFor();
   await outage.close();
+  const unconfigured = await browser.newPage();
+  await unconfigured.route("**/api/stall", (route) => {
+    assert.equal(route.request().postDataJSON().action, "catalog");
+    return route.fulfill({ json: { demo: false } });
+  });
+  await unconfigured.goto("http://127.0.0.1:5187/admin");
+  await unconfigured.getByText("Staff sign-in needs setup").waitFor();
+  assert.equal(await unconfigured.getByText("Sign out").count(), 0);
+  await unconfigured.close();
   const store = await setup("/", 390);
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
@@ -159,15 +168,32 @@ try {
   await click(store, "Checkout");
   await input(store, "name", "Demo Customer");
   await input(store, "mobile", "9000000000");
+  let interruptReceipt = true;
+  await store.route("**/api/stall", (route) => {
+    if (interruptReceipt && route.request().postDataJSON()?.action === "track")
+      return route.fulfill({
+        status: 503,
+        json: { error: "Test receipt outage" },
+      });
+    return route.continue();
+  });
   await store.locator("dialog .primary").click();
-  const id = await store.locator(".receipt h3").innerText();
+  await store.getByText("Track with PAY-0001").waitFor();
+  interruptReceipt = false;
+  await click(store, "Retry receipt");
+  await store.unroute("**/api/stall");
+  const pending = await store.locator(".receipt h3").innerText();
   await checkStall(store.locator(".receipt"));
+  assert.equal(pending, "PAY-0001");
+  assert.equal(await store.locator(".receipt .qr").count(), 0);
+  await click(admin, "Live orders");
+  const order = admin.locator("article").filter({ hasText: pending });
+  await order.getByText("Accept cash & confirm").click();
+  await store.getByText("Order ID", { exact: true }).waitFor();
+  const id = await store.locator(".receipt h3").innerText();
   const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
   const collectionQR = await store.locator(".receipt .qr").screenshot();
   assert.equal(id, "LP-0001");
-  await click(admin, "Live orders");
-  const order = admin.locator("article").filter({ hasText: id });
-  await order.getByText("Accept cash & confirm").click();
   const ticket = kitchen.locator("article").filter({ hasText: id });
   await ticket.getByText("Start preparation").click();
   await ticket.getByText("Mark ready").click();
@@ -184,6 +210,18 @@ try {
   );
   await click(kitchen, "Verify & complete");
   await store.getByText("Completed", { exact: true }).waitFor();
+  assert.equal(await store.locator(".receipt .qr").count(), 0);
+  await click(store, "Track another order");
+  await store.getByRole("button", { name: id }).waitFor();
+  await input(store, "id", "#lp - 1");
+  await input(store, "mobile", "9000000001");
+  await click(store, "Track order");
+  await store.getByText(/Check your order ID/).waitFor();
+  assert.equal(await store.locator(".receipt").count(), 0);
+  await input(store, "mobile", "9000000000");
+  await click(store, "Track order");
+  await store.getByText("Completed", { exact: true }).waitFor();
+  assert.equal(await store.locator(".receipt h3").innerText(), id);
   await click(store, "Close");
   console.log("Cash checkout without tokens, kitchen and collection passed");
   await click(store, "Add Bun Parotta · Non-Veg Curry");
@@ -265,23 +303,26 @@ try {
   await input(store, "reference", "DEMO1000001");
   await click(store, "Place order · ₹179");
   await store.getByText("Under verification", { exact: true }).waitFor();
-  const id2 = await store.locator(".receipt h3").innerText();
-  assert.equal(id2, "LP-0002");
+  const ref2 = await store.locator(".receipt h3").innerText();
+  assert.equal(ref2, "PAY-0002");
+  assert.equal(await store.locator(".receipt .qr").count(), 0);
   const receipt = await store.locator(".receipt .lines").innerText();
   assert.match(receipt, /1 × Bun Parotta · Non-Veg Curry/);
   assert.match(receipt, /2 × Lucky Dip Tokens/);
   assert.match(receipt, /₹179/);
   await admin
     .locator("article")
-    .filter({ hasText: id2 })
+    .filter({ hasText: ref2 })
     .getByText(/₹179/)
     .waitFor();
   await admin
     .locator("article")
-    .filter({ hasText: id2 })
+    .filter({ hasText: ref2 })
     .getByText("Verify & confirm")
     .click();
   await store.getByText(/Lucky Dip Tokens · Issued · #1303, #1400/).waitFor();
+  const id2 = await store.locator(".receipt h3").innerText();
+  assert.equal(id2, "LP-0002");
   const mixedTicket = kitchen.locator("article").filter({ hasText: id2 });
   await mixedTicket.getByText("1 × Bun Parotta · Non-Veg Curry").waitFor();
   assert.doesNotMatch(await mixedTicket.innerText(), /Token|1303|1400|₹/);

@@ -6,6 +6,8 @@ import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
 import {
   methods,
+  receiptNumber,
+  normalizeReference,
   hasPaidTokens,
   tokenTitle,
   tokenLabel,
@@ -24,7 +26,8 @@ import type { PanelProps } from "./Staff";
 export function exportOrders(rows: Order[]) {
   csv("orders", [
     [
-      "Order",
+      "Order ID",
+      "Payment reference",
       "Date (IST)",
       "Name",
       "Mobile",
@@ -38,6 +41,7 @@ export function exportOrders(rows: Order[]) {
       "Reference",
     ],
     ...rows.map((o) => [
+      o.orderId ?? (o.id.startsWith("LP-") ? o.id : ""),
       o.id,
       new Date(o.created).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
       o.name,
@@ -100,17 +104,23 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       play(audio.current);
     seen.current = current;
   }, [kitchen, sound, active]);
+  const query = search.trim().toLowerCase();
+  const reference = normalizeReference(query);
   const orders = (kitchen ? [...active].reverse() : data.orders).filter(
     (o) =>
-      (
-        o.id +
-        " " +
-        (o.mobile || "") +
-        " " +
-        (hasPaidTokens(o) ? o.tokens.join(" ") : "")
-      )
-        .toLowerCase()
-        .includes(search.toLowerCase().trim()) &&
+      (reference === receiptNumber(o) ||
+        reference === o.id ||
+        (
+          o.id +
+          " " +
+          receiptNumber(o) +
+          " " +
+          (o.mobile || "") +
+          " " +
+          (hasPaidTokens(o) ? o.tokens.join(" ") : "")
+        )
+          .toLowerCase()
+          .includes(query)) &&
       (!filter || o.stage === filter || o.payment === filter),
   );
   const selectedOrder = data.orders.find((o) => o.id === selected);
@@ -130,7 +140,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             : op === "refund"
               ? "Confirm you already returned the full payment outside LIVE PAROTO for "
               : "Cancel this order and release its stock for ";
-        if (!window.confirm(prompt + id + "?")) return;
+        const order = data.orders.find((o) => o.id === id);
+        if (!window.confirm(prompt + (order ? receiptNumber(order) : id) + "?"))
+          return;
       }
       await api(op === "reconcile" ? "reconcile" : "change", {
         id,
@@ -207,7 +219,12 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       const value = read(image.data, image.width, image.height)?.data.split(
         ":",
       );
-      if (!value || value[0] !== selected || !value[1])
+      if (
+        !value ||
+        !selectedOrder ||
+        value[0] !== receiptNumber(selectedOrder) ||
+        !value[1]
+      )
         throw Error("Scan this order’s collection QR or enter the code.");
       enter(value[1]);
     });
@@ -219,7 +236,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         <input
           className="control"
           placeholder={
-            kitchen ? "Search order ID" : "Order ID, mobile or token"
+            kitchen
+              ? "Search order ID"
+              : "Order ID, payment ref, mobile or token"
           }
           value={search}
           onChange={(e) => set(e.target.value)}
@@ -279,7 +298,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         {orders.map((o) => (
           <article key={o.id} className="panel stack">
             <div className="row">
-              <h3>{o.id}</h3>
+              <h3>{receiptNumber(o)}</h3>
               <span className="status">{o.stage}</span>
             </div>
             <p>
@@ -352,8 +371,8 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           </article>
         ))}
       </div>
-      {modal === "collect" && (
-        <Modal title={"Collect " + selected} close={close}>
+      {modal === "collect" && selectedOrder && (
+        <Modal title={"Collect " + receiptNumber(selectedOrder)} close={close}>
           <form
             className="stack"
             onSubmit={(e) => {

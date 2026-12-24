@@ -20,6 +20,7 @@ import {
   tokenPrice,
   inTokenRange,
   menuCategory,
+  receiptNumber,
   itemLabel,
   unit,
 } from "../src/model.js";
@@ -96,6 +97,7 @@ function record(t: Tx, o: Order, actor: string, event: string) {
   t.put("orders/" + o.id, o);
   t.put("payments/" + o.id, {
     order: o.id,
+    ...(o.orderId && { orderId: o.orderId }),
     method: o.method,
     amount: o.total,
     status: o.payment,
@@ -111,8 +113,30 @@ function record(t: Tx, o: Order, actor: string, event: string) {
     payment: o.payment,
     created: o.updated,
   });
-  audit(t, actor, event, o.id, o.updated);
+  audit(t, actor, event, receiptNumber(o), o.updated);
   signal(t, "receipt_" + o.id);
+}
+
+// Both counters and the records they identify are written in the same transaction.
+// Keep the original LP sequence for existing receipts, including unpaid ones.
+async function nextNumber(t: Tx, prefix: "PAY" | "LP") {
+  const path = prefix === "LP" ? "settings/sequence" : "settings/checkouts";
+  const counter = await t.get<{ n: number }>(path);
+  let n = counter?.n ?? 0;
+  check(Number.isSafeInteger(n) && n >= 0, "Invalid receipt counter.", 503);
+  while (n < Number.MAX_SAFE_INTEGER) {
+    const id = prefix + "-" + String(++n).padStart(4, "0");
+    if (await t.get("orders/" + id)) continue;
+    if (prefix === "LP" && (await t.get("order_ids/" + id))) continue;
+    t.put(path, { n });
+    return id;
+  }
+  throw new Problem("Receipt counter exhausted.", 503);
+}
+export async function checkoutId(db: Read, reference: string) {
+  if (!reference.startsWith("LP-")) return reference;
+  const link = await db.get<{ order: string }>("order_ids/" + reference);
+  return link?.order ?? reference;
 }
 async function restock(t: Tx, lines: Line[]) {
   await Promise.all(
@@ -307,11 +331,18 @@ export async function place(
   );
   return db.tx(async (t) => {
     const prior = await t.get<{ order: string }>("receipts/" + b.key);
-    if (prior) return (await t.get<Order>("orders/" + prior.order))!;
-    const [s, h, counter] = await Promise.all([
+    if (prior) {
+      const existing = await t.get<Order>("orders/" + prior.order);
+      check(
+        existing,
+        "Unable to load this receipt. Please ask staff for help.",
+        503,
+      );
+      return existing;
+    }
+    const [s, h] = await Promise.all([
       readConfig(t),
       t.get<Booking>("holds/" + b.key),
-      t.get<{ n: number }>("settings/sequence"),
     ]);
     check(
       h && !h.order && h.expires > now,
@@ -320,8 +351,7 @@ export async function place(
     check(s[b.method], "Payment method unavailable.");
     const tokensOnly = h.kind === "tokens";
     check(tokensOnly || !s.pickupRequired || b.pickup, "Choose a pickup time.");
-    const n = (counter?.n ?? 0) + 1;
-    const id = "LP-" + String(n).padStart(4, "0");
+    const id = await nextNumber(t, "PAY");
     const upi = b.method === "upi";
     if (upi) {
       check(
@@ -355,7 +385,7 @@ export async function place(
       updated: now,
       paidAt: 0,
       refundedAt: 0,
-      collection: String(randomInt(10000000, 100000000)),
+      collection: "",
       walkIn: b.walkIn,
       tokenExpiry: expires,
       tokensExpired: false,
@@ -369,7 +399,6 @@ export async function place(
       );
       t.put(path, { ...ticket, order: id, expires });
     }
-    t.put("settings/sequence", { n });
     if (expires) t.put("holds/" + b.key, { ...h, order: id, expires });
     else t.remove("holds/" + b.key);
     t.put("receipts/" + b.key, { order: id });
@@ -388,7 +417,7 @@ export async function updateOrder(
   actor: Staff,
   verifiedGateway?: { gateway: string; reference: string },
 ) {
-  const { id, op, code } = v.change.parse(input);
+  const { id: reference, op, code } = v.change.parse(input);
   const kitchen = ["start", "ready", "complete", "collect"].includes(op);
   check(
     actor.active && (actor.role !== "kitchen" || kitchen),
@@ -396,6 +425,7 @@ export async function updateOrder(
     403,
   );
   return db.tx(async (t) => {
+    const id = await checkoutId(t, reference);
     const order = await t.get<Order>("orders/" + id);
     check(order, "Order not found.", 404);
     const o = { ...order, updated: now };
@@ -405,23 +435,32 @@ export async function updateOrder(
       "Cashier access required.",
       403,
     );
-    const key = (await t.get<{ key: string }>("keys/" + id))!.key;
+    const key = (await t.get<{ key: string }>("keys/" + id))?.key;
+    check(key, "This receipt needs review before updating it.", 409);
     if (verifiedGateway) {
       check(
         o.method === "online" && o.gateway === verifiedGateway.gateway,
         "Gateway mismatch.",
       );
       if (o.payment === "Paid" && o.reference === verifiedGateway.reference)
-        return o;
+        return order;
       o.reference = verifiedGateway.reference;
     }
     if (op === "approve") {
+      if (o.payment === "Paid" && o.method !== "online") return order;
       check(
         o.stage === "Pending payment" &&
           (o.method !== "online" || verifiedGateway),
         "Cannot verify this payment.",
       );
       check(o.method !== "cash" || o.tokenExpiry > now, "Cash order expired.");
+      if (id.startsWith("PAY-")) {
+        o.orderId = await nextNumber(t, "LP");
+        t.put("order_ids/" + o.orderId, { order: id });
+      } else {
+        o.orderId = id;
+      }
+      o.collection ||= String(randomInt(10000000, 100000000));
       o.payment = "Paid";
       o.stage = tokensOnly ? "Ready for pickup" : "Confirmed";
       o.paidAt = now;
@@ -462,7 +501,11 @@ export async function updateOrder(
         "Order must be " + from.toLowerCase() + " and paid.",
       );
       if (to === "Completed")
-        check(code === o.collection, "Invalid collection code.", 403);
+        check(
+          o.collection && code === o.collection,
+          "Invalid collection code.",
+          403,
+        );
       o.stage = to;
     }
     if (!kitchen && hasPaidTokens(o)) {
@@ -470,12 +513,17 @@ export async function updateOrder(
         const path = salePath(n);
         const ticket = await t.get<SaleToken>(path);
         check(
-          ticket?.owner === key && ticket.order === o.id,
+          ticket?.owner === key && ticket.order === receiptNumber(order),
           "Token reservation does not match this order.",
         );
         if (op === "approve") {
           check(ticket.state === "Reserved", "Token already allocated.");
-          t.put(path, { ...ticket, state: "Allocated", expires: 0 });
+          t.put(path, {
+            ...ticket,
+            order: receiptNumber(o),
+            state: "Allocated",
+            expires: 0,
+          });
         } else if (order.stage !== "Completed") t.remove(path);
       }
       t.remove("holds/" + key);
@@ -497,7 +545,12 @@ export async function updateOrder(
         }
         if (ticket?.owner !== key) continue;
         if (op === "approve" && !o.tokensExpired)
-          t.put(path, { ...ticket, state: "Allocated", expires: 0 });
+          t.put(path, {
+            ...ticket,
+            order: receiptNumber(o),
+            state: "Allocated",
+            expires: 0,
+          });
         else if (!(campaign?.winner && campaign.id === o.campaign))
           t.remove(path);
       }

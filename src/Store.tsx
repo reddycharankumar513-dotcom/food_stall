@@ -530,6 +530,7 @@ export default function Store() {
       )}
       {modal === "track" && (
         <Track
+          key={receipt?.key ?? "lookup"}
           history={history}
           current={receipt}
           select={track}

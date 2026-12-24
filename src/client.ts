@@ -39,8 +39,10 @@ export function useLive<T>(topic: string, load: () => Promise<T>) {
   const current = useRef(load);
   current.current = load;
   const generation = useRef(0);
+  const pending = useRef(false);
   const refresh = useCallback(async () => {
     const seq = ++generation.current;
+    pending.current = true;
     try {
       const value = await current.current();
       if (seq === generation.current) {
@@ -49,6 +51,8 @@ export function useLive<T>(topic: string, load: () => Promise<T>) {
       }
     } catch (e) {
       if (seq === generation.current) fail(message(e));
+    } finally {
+      if (seq === generation.current) pending.current = false;
     }
   }, []);
   useEffect(() => {
@@ -56,23 +60,26 @@ export function useLive<T>(topic: string, load: () => Promise<T>) {
     let active = true,
       stop: (() => void) | undefined;
     const tick = () => {
-      if (active && (!document.hidden || topic === "staff")) void refresh();
+      if (active && !pending.current && (!document.hidden || topic === "staff"))
+        void refresh();
     };
     void refresh();
-    if (connected && !useSupabase)
+    // New payment references are private. Poll the authenticated receipt API
+    // instead of adding public Firestore signal permissions for them.
+    const watch =
+      connected && !useSupabase && !topic.startsWith("receipt_PAY-");
+    if (watch)
       void import("./cloud")
         .then((c) => {
           if (active) stop = c.watch(topic, tick, tick);
         })
         .catch(tick);
-    const timer = setInterval(
-      tick,
-      useSupabase ? 5000 : connected ? 20000 : 2800,
-    );
+    const timer = setInterval(tick, watch ? 20000 : connected ? 5000 : 2800);
     document.addEventListener("visibilitychange", tick);
     return () => {
       active = false;
       generation.current++;
+      pending.current = false;
       stop?.();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);

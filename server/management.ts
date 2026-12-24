@@ -107,6 +107,7 @@ export async function board(db: Db, me: Staff, kitchen = false) {
         )
         .map((order) => ({
           id: order.id,
+          orderId: order.orderId,
           lines: foodLines(order),
           pickup: order.pickup,
           instructions: order.instructions,

@@ -13,6 +13,7 @@ import {
   reserve,
   release,
   expire,
+  checkoutId,
   place,
   updateOrder,
 } from "./orders.js";
@@ -97,14 +98,15 @@ async function handle(db: Db, req: IncomingMessage, input: unknown) {
         v.place.parse(input).walkIn ? await getStaff(db, req) : undefined,
       );
     case "track": {
-      const { id, key, mobile } = v.track.parse(input);
+      const { id: reference, key, mobile } = v.track.parse(input);
+      const id = await checkoutId(db, reference);
       const [o, receipt] = await Promise.all([
         db.get<Order>("orders/" + id),
         db.get<{ key: string }>("keys/" + id),
       ]);
       check(
         o && (key ? key === receipt?.key : mobile === o.mobile),
-        "Check the order ID and mobile number.",
+        "Check your order ID or payment reference and mobile number.",
         404,
       );
       return { ...o, key: receipt?.key };

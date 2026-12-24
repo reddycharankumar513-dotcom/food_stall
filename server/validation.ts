@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { expenseTypes, categories } from "../src/model.js";
+import { expenseTypes, categories, normalizeReference } from "../src/model.js";
 const bool = z.boolean();
 const text = z.string().trim().max(140);
 const field = text.min(1);
@@ -79,7 +79,11 @@ export const place = z.object({
   walkIn: bool,
 });
 export const track = z.object({
-  id,
+  id: z
+    .string()
+    .max(64)
+    .transform(normalizeReference)
+    .refine(Boolean, "Enter an order ID or payment reference."),
   key: key.optional(),
   mobile: mobile.optional(),
 });

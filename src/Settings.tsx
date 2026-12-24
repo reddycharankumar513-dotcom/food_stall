@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   categories,
+  receiptNumber,
   itemLabel,
   expenseTypes,
   tokenNumbers,
@@ -470,7 +471,7 @@ function NumberSales({
         )}
         {sales.map((o) => (
           <div className="record" key={o.id}>
-            <b>{o.id}</b>
+            <b>{receiptNumber(o)}</b>
             <span>
               {o.name} · #{o.tokens.join(", #")}
             </span>
@@ -855,7 +856,8 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             <h3>Participants</h3>
             {participants.map((o) => (
               <div key={o.id} className="record">
-                {o.id} · {o.name} · {o.mobile} · #{o.tokens.join(", #")}
+                {receiptNumber(o)} · {o.name} · {o.mobile} · #
+                {o.tokens.join(", #")}
               </div>
             ))}
             <h3>Draw history</h3>

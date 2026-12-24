@@ -124,7 +124,9 @@ export type Hold = {
 };
 export type Order = {
   kind?: OrderKind;
+  // The checkout reference stays stable across retries and payment callbacks.
   id: string;
+  orderId?: string;
   name: string;
   mobile: string;
   pickup: string;
@@ -148,6 +150,14 @@ export type Order = {
   tokenExpiry: number;
   tokensExpired: boolean;
 };
+export const receiptNumber = (order: Pick<Order, "id" | "orderId">) =>
+  order.orderId ?? order.id;
+export function normalizeReference(value: string) {
+  const match = /^#?\s*(?:(LP|PAY)\s*-?\s*)?(\d{1,16})$/i.exec(value.trim());
+  if (!match) return "";
+  const digits = match[2].replace(/^0+(?=\d)/, "");
+  return (match[1]?.toUpperCase() ?? "LP") + "-" + digits.padStart(4, "0");
+}
 export const hasPaidTokens = (order: Pick<Order, "kind">) =>
   order.kind === "tokens" || order.kind === "mixed";
 export const foodLines = (order: Pick<Order, "kind" | "lines">) =>
@@ -161,7 +171,7 @@ export function tokenSubtotal(order: Order) {
 }
 export type KitchenOrder = Pick<
   Order,
-  "id" | "pickup" | "instructions" | "lines" | "created" | "stage"
+  "id" | "orderId" | "pickup" | "instructions" | "lines" | "created" | "stage"
 >;
 export type Expense = {
   id: string;

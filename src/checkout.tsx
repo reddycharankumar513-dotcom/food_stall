@@ -8,10 +8,12 @@ import {
   ShoppingBag,
   Printer,
   Clock,
+  Copy,
   Check,
 } from "lucide-react";
 import {
   methods,
+  receiptNumber,
   foodSubtotal,
   itemLabel,
   hasPaidTokens,
@@ -36,7 +38,7 @@ import {
 import { Field, Modal, Notice, Qty, Upload, Brand, StallName } from "./ui";
 import { api, pad, useLive, useTask } from "./client";
 import { tokenOptions, type TokenSelection } from "./tokenOrder";
-export type Recent = { id: string; key: string };
+export type Recent = { id: string; key: string; orderId?: string };
 type CartProps = {
   data: Catalog;
   selection: TokenSelection;
@@ -401,7 +403,7 @@ export function Checkout({
         key: hold.id,
         proof: method === "upi" ? proof : "",
       });
-      complete({ id: order.id, key: hold.id });
+      complete({ id: order.id, key: hold.id, orderId: order.orderId });
     });
   }
   const time = Math.min(
@@ -539,7 +541,8 @@ export function Checkout({
         )}
         {method === "cash" && (
           <p className="muted">
-            Pay at the counter within 30 minutes to confirm your order.
+            Pay at the counter within 30 minutes. Your order ID will appear here
+            once the cashier confirms payment.
           </p>
         )}
         {method === "online" && (
@@ -564,15 +567,42 @@ export function Receipt({
   config: Config;
 }) {
   const paid = o.payment === "Paid";
+  const issued = paid || o.payment === "Refunded";
+  const number = receiptNumber(o);
+  const [copyMessage, setCopyMessage] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(number);
+      setCopyMessage("Copied");
+    } catch {
+      setCopyMessage("Select and copy the number above.");
+    }
+  }
   const sale = hasPaidTokens(o);
   const collect = o.stage !== "Completed" && o.stage !== "Cancelled";
   return (
     <div className="receipt stack">
       <Brand logo={config.logo} />
       <StallName />
-      <div className="row">
-        <h3>{o.id}</h3>
-        <small>{when(o.created)} IST</small>
+      <div className="receipt-number" aria-live="polite" aria-atomic="true">
+        <small>{issued ? "Order ID" : "Payment reference"}</small>
+        <div className="row">
+          <h3>{number}</h3>
+          <button className="link no-print" onClick={copy} type="button">
+            <Copy size={16} /> Copy
+          </button>
+        </div>
+        {copyMessage && <small className="no-print">{copyMessage}</small>}
+        {o.stage === "Pending payment" && (
+          <p>
+            Keep this reference. Your order ID and pickup QR will appear here
+            after payment is confirmed.
+          </p>
+        )}
+        {paid && (
+          <small>Payment confirmed · {when(o.paidAt || o.created)} IST</small>
+        )}
+        {!paid && <small>{when(o.created)} IST</small>}
       </div>
       <div className="soft stack">
         <b>{o.stage}</b>
@@ -626,9 +656,9 @@ export function Receipt({
         </p>
         <p>{o.instructions}</p>
       </div>
-      {collect && (
+      {collect && paid && o.collection && (
         <div className="qr">
-          <QRCodeSVG value={o.id + ":" + o.collection} size={136} />
+          <QRCodeSVG value={number + ":" + o.collection} size={136} />
           <b>Collection code · {o.collection}</b>
           <small>Show at pickup</small>
         </div>
@@ -691,16 +721,24 @@ export function Track({
   } = useLive<Order>(current ? "receipt_" + current.id : "", () =>
     api("track", current),
   );
+  useEffect(() => {
+    if (
+      current &&
+      data?.id === current.id &&
+      data.orderId &&
+      current.orderId !== data.orderId
+    )
+      select({ ...current, orderId: data.orderId });
+  }, [current, data, select]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const id = String(form.get("id"))
-      .trim()
-      .toUpperCase()
-      .replace(/^([0-9]+)$/, (_, n) => "LP-" + n.padStart(4, "0"));
     void run(async () => {
-      const r = await api<Recent>("track", { id, mobile: form.get("mobile") });
-      select({ id: r.id, key: r.key });
+      const r = await api<Recent>("track", {
+        id: form.get("id"),
+        mobile: form.get("mobile"),
+      });
+      select({ id: r.id, key: r.key, orderId: r.orderId });
     });
   }
   return (
@@ -709,7 +747,7 @@ export function Track({
         <div className="stack">
           {data?.id === current.id ? (
             <>
-              <Receipt order={data} config={config} />
+              <Receipt key={receiptNumber(data)} order={data} config={config} />
               {data.method === "online" && data.stage === "Pending payment" && (
                 <button
                   className="primary"
@@ -720,18 +758,34 @@ export function Track({
                 </button>
               )}
             </>
+          ) : loadError ? (
+            <div className="stack">
+              <b>Track with {receiptNumber(current)}</b>
+              <button className="secondary" onClick={refresh}>
+                Retry receipt
+              </button>
+            </div>
           ) : (
-            !loadError && <p>Loading receipt…</p>
+            <p>Loading receipt…</p>
           )}
-          <Notice error={loadError || error} />
+          <Notice
+            error={
+              loadError || (data?.stage === "Pending payment" ? error : "")
+            }
+          />
           <button className="link" onClick={() => select()}>
             Track another order
           </button>
         </div>
       ) : (
         <form className="stack" onSubmit={submit}>
-          <Field label="Order ID">
-            <input required name="id" placeholder="LP-0001" />
+          <Field label="Order ID or payment reference">
+            <input
+              required
+              name="id"
+              maxLength={64}
+              placeholder="LP-0001 or PAY-0001"
+            />
           </Field>
           <Field label="Mobile number">
             <input
@@ -755,7 +809,7 @@ export function Track({
               onClick={() => select(r)}
             >
               <Check size={17} />
-              {r.id}
+              {receiptNumber(r)}
             </button>
           ))}
         </form>

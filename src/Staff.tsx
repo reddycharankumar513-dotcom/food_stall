@@ -29,20 +29,55 @@ const pages = [
   "Audit logs",
 ];
 export default function Staff({ kitchen }: { kitchen: boolean }) {
-  const [signed, set] = useState(!connected);
+  const [signed, set] = useState(false);
+  const [demo, setDemo] = useState<boolean>();
   const { run, error, busy } = useTask();
   useEffect(() => {
-    if (!connected) return;
     let off: (() => void) | undefined,
       active = true;
-    void authClient().then((c) => {
-      if (active) off = c.observe(set);
+    void run(async () => {
+      if (!connected) {
+        const catalog = await api<{ demo: boolean }>("catalog");
+        if (active) setDemo(catalog.demo);
+      } else {
+        const client = await authClient();
+        if (active) off = client.observe(set);
+      }
     });
     return () => {
       active = false;
       off?.();
     };
   }, []);
+  if (!connected && !demo)
+    return (
+      <main className="loading">
+        <div className="panel stack">
+          <Brand />
+          {error ? (
+            <>
+              <Notice error={error} />
+              <button className="primary" onClick={() => location.reload()}>
+                Retry
+              </button>
+            </>
+          ) : demo === false ? (
+            <>
+              <h2>Staff sign-in needs setup</h2>
+              <p>
+                Ask the stall owner to connect staff sign-in before taking
+                orders or confirming payments.
+              </p>
+              <a className="secondary" href="/">
+                Back to menu
+              </a>
+            </>
+          ) : (
+            <p>Loading stall…</p>
+          )}
+        </div>
+      </main>
+    );
   function login(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -56,7 +91,7 @@ export default function Staff({ kitchen }: { kitchen: boolean }) {
       }
     });
   }
-  return signed ? (
+  return signed || demo ? (
     <Dashboard kitchen={kitchen} />
   ) : (
     <main className="loading">

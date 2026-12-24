@@ -64,7 +64,11 @@ export async function gateway(
     "Invalid order.",
     403,
   );
-  check(order.stage === "Pending payment", "Payment is no longer pending.");
+  const replay = action === "verify" && order.payment === "Paid";
+  check(
+    order.stage === "Pending payment" || replay,
+    "Payment is no longer pending.",
+  );
   if (action === "gateway") {
     let gateway = order.gateway;
     if (!gateway) {
@@ -102,6 +106,11 @@ export async function gateway(
       "Invalid payment signature.",
       403,
     );
+    // A captured payment can already be recorded if its HTTP response was lost.
+    if (replay) {
+      check(order.reference === b.razorpay_payment_id, "Payment mismatch.");
+      return order;
+    }
     payment = await request("payments/" + b.razorpay_payment_id);
     check(payment.id === b.razorpay_payment_id, "Invalid payment.");
   }

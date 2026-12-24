@@ -874,6 +874,23 @@ legend {
 .receipt > .brand {
   align-self: center;
 }
+.receipt-number {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.receipt-number h3 {
+  font-size: 1.75rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.receipt-number p {
+  margin: 6px 0;
+  font-size: 0.92rem;
+}
+.receipt-number small {
+  display: block;
+}
 .lines p {
   padding: 5px 0;
 }

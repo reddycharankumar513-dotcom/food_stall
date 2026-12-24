@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memory } from "../server/store.js";
 import { seedDemo } from "../server/demo.js";
 import {
+  checkoutId,
   expire,
   place,
   reserve,
@@ -12,7 +13,7 @@ import {
 } from "../server/orders.js";
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
-import { matches } from "../server/razorpay.js";
+import { gateway, matches } from "../server/razorpay.js";
 import { emptyCampaign, tokenNumbers, type Staff } from "../src/model.js";
 const admin: Staff = {
   email: "staff@example.test",
@@ -200,11 +201,16 @@ test("standalone tokens cost ₹50 each and exclude food and promotions", async 
     /reserved and sold/,
   );
   await assert.rejects(
-    updateOrder(db, { id: o.id, op: "collect", code: o.collection }, now, chef),
+    updateOrder(
+      db,
+      { id: o.id, op: "collect", code: paid.collection },
+      now,
+      chef,
+    ),
   );
   const collected = await updateOrder(
     db,
-    { id: o.id, op: "collect", code: o.collection },
+    { id: o.id, op: "collect", code: paid.collection },
     now,
     admin,
   );
@@ -212,7 +218,7 @@ test("standalone tokens cost ₹50 each and exclude food and promotions", async 
   await assert.rejects(
     updateOrder(
       db,
-      { id: o.id, op: "collect", code: o.collection },
+      { id: o.id, op: "collect", code: paid.collection },
       now,
       admin,
     ),
@@ -292,7 +298,7 @@ test("one checkout and payment cover food, extras and numbered tokens", async ()
   for (const op of ["start", "ready", "collect"]) {
     await updateOrder(
       db,
-      { id: o.id, op, code: o.collection },
+      { id: paid.orderId, op, code: paid.collection },
       now + 3600010,
       chef,
     );
@@ -468,12 +474,64 @@ test("guest cash checkout has no token requirement and retries are idempotent", 
     place(db, checkout(b.key), now),
     place(db, checkout(b.key), now),
   ]);
-  assert.equal(a.id, "LP-0001");
+  assert.equal(a.id, "PAY-0001");
+  assert.equal(a.orderId, undefined);
+  assert.equal(a.collection, "");
   assert.equal(z.id, a.id);
   assert.deepEqual(a.tokens, []);
   assert.equal(a.payment, "Pending");
   assert.equal((await catalog(db)).items[0].stock, 47);
   assert.equal(summary([a], []).verified, 0);
+});
+test("only verified payments issue unique IDs, even with retries and a stale sequence", async () => {
+  const db = await setup();
+  const checkouts = await Promise.all(
+    Array.from({ length: 12 }, async () => {
+      const hold = await reserve(db, basket(), now);
+      return { key: hold.id, order: await place(db, checkout(hold.id), now) };
+    }),
+  );
+  const [cancelled, ...pending] = checkouts;
+  const failed = await updateOrder(
+    db,
+    { id: cancelled.order.id, op: "cancel" },
+    now,
+    admin,
+  );
+  assert.equal(failed.orderId, undefined);
+  assert.equal(failed.collection, "");
+  assert.equal(await db.get("settings/sequence"), undefined);
+  const approve = (id: string) =>
+    updateOrder(db, { id, op: "approve" }, now + 1, admin);
+  const paid = await Promise.all(
+    pending.reverse().map(({ order }) => approve(order.id)),
+  );
+  assert.equal(paid[0].orderId, "LP-0001");
+  assert.equal(new Set(paid.map((o) => o.orderId)).size, pending.length);
+  for (const [i, o] of paid.entries()) {
+    assert.match(o.orderId!, /^LP-\d{4}$/);
+    assert.match(o.collection, /^\d{8}$/);
+    assert.equal(await checkoutId(db, o.orderId!), o.id);
+    assert.deepEqual(
+      await updateOrder(db, { id: o.id, op: "approve" }, now + 1000, admin),
+      o,
+    );
+    assert.deepEqual(await place(db, checkout(pending[i].key), now + 2), o);
+  }
+  await db.tx(async (t) => {
+    t.put("settings/checkouts", { n: 0 });
+    t.put("settings/sequence", { n: 0 });
+    t.put("orders/LP-0012", { ...paid[0], id: "LP-0012", orderId: undefined });
+  });
+  const last = await place(
+    db,
+    checkout((await reserve(db, basket(), now)).id),
+    now,
+  );
+  assert.equal(last.id, "PAY-0013");
+  assert.equal((await approve(last.id)).orderId, "LP-0013");
+  assert.equal(await checkoutId(db, "LP-0012"), "LP-0012");
+  assert.equal((await db.list("order_ids")).length, 12);
 });
 test("atomic reservations reject competing claims and expired holds return stock", async () => {
   const db = await setup();
@@ -561,9 +619,9 @@ test("proof stays under review, reference cannot be reused, kitchen cannot appro
 test("QR pickup needs the right code and accepts only once", async () => {
   const db = await setup();
   const h = await reserve(db, basket(), now);
-  const o = await place(db, checkout(h.id), now);
+  let o = await place(db, checkout(h.id), now);
   for (const op of ["approve", "start", "ready"])
-    await updateOrder(db, { id: o.id, op }, now, admin);
+    o = await updateOrder(db, { id: o.id, op }, now, admin);
   await assert.rejects(() =>
     updateOrder(db, { id: o.id, op: "complete", code: "123" }, now, chef),
   );
@@ -666,4 +724,66 @@ test("gateway requires matching capture, order, INR, full amount and no refund",
   ]) {
     assert(!matches(o, { ...p, ...override }));
   }
+});
+
+test("online payment callbacks issue one ID only after verified capture", async (t) => {
+  const db = { ...(await setup()), demo: false };
+  const config = (await catalog(db)).config;
+  await db.tx(async (tx) =>
+    tx.put("settings/store", { ...config, online: true }),
+  );
+  const hold = await reserve(db, basket(), now);
+  const o = await place(db, { ...checkout(hold.id), method: "online" }, now);
+  assert.equal(o.orderId, undefined);
+  await assert.rejects(
+    updateOrder(db, { id: o.id, op: "approve" }, now, admin),
+  );
+  const previous = process.env;
+  process.env = {
+    ...previous,
+    RAZORPAY_KEY_ID: "mock",
+    RAZORPAY_KEY_SECRET: "mock",
+  };
+  t.after(() => {
+    process.env = previous;
+  });
+  let captured = false;
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.endsWith("/orders")) return Response.json({ id: "order_mock" });
+    assert(url.endsWith("/payments/pay_mock"));
+    return Response.json({
+      id: "pay_mock",
+      order_id: "order_mock",
+      currency: "INR",
+      amount: hold.total,
+      status: captured ? "captured" : "authorized",
+      captured,
+      amount_refunded: 0,
+    });
+  });
+  const request = { id: o.id, key: hold.id };
+  await gateway(db, "gateway", request);
+  const callback = {
+    ...request,
+    razorpay_payment_id: "pay_mock",
+    razorpay_signature: createHmac("sha256", "mock")
+      .update("order_mock|pay_mock")
+      .digest("hex"),
+  };
+  const verify = () => gateway(db, "verify", callback);
+  await assert.rejects(verify(), /No matching captured/);
+  assert.equal((await db.list("order_ids")).length, 0);
+  captured = true;
+  const [first, retry] = await Promise.all([verify(), verify()]);
+  assert("orderId" in first);
+  assert.equal(first.orderId, "LP-0001");
+  assert.deepEqual(retry, first);
+  const calls = fetch.mock.callCount();
+  assert.deepEqual(await verify(), first);
+  assert.equal(fetch.mock.callCount(), calls);
+  await assert.rejects(
+    gateway(db, "verify", { ...callback, razorpay_signature: "0".repeat(64) }),
+    /Invalid payment signature/,
+  );
+  assert.equal((await db.list("order_ids")).length, 1);
 });
