@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { ZodError } from "zod";
 import type { Db } from "./store.js";
 import { firebase } from "./store.js";
-import { supabase, supabaseUrl } from "./supabase.js";
+import { postgres, postgresConfig } from "./postgres.js";
 import { board, catalog, manage } from "./management.js";
 import { closedCatalog } from "./menu.js";
 import type { Order, Staff } from "../src/model.js";
@@ -130,15 +130,18 @@ async function handle(db: Db, req: IncomingMessage, input: unknown) {
   return manage(db, me, action, input, now, async (email) => {
     if (db.demo) return createHash("sha256").update(email).digest("hex");
     const uid = await db.staffAuth?.find(email);
-    check(uid, "Create and confirm a staff login for this email first.");
+    check(
+      uid,
+      "Have this staff member confirm their email and sign in once first.",
+    );
     return uid;
   });
 }
 export function api(local?: Db) {
-  const url = supabaseUrl();
+  const connection = postgresConfig();
   const menuOnly =
     !local &&
-    !url &&
+    !connection &&
     !!process.env.VERCEL &&
     !process.env.FIREBASE_SERVICE_ACCOUNT;
   async function database() {
@@ -148,7 +151,7 @@ export function api(local?: Db) {
       503,
     );
     if (local) return local;
-    if (url) return supabase(url);
+    if (connection) return postgres(connection);
     return firebase().store;
   }
   return async (

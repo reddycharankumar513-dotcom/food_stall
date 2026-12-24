@@ -3,16 +3,21 @@ import { createServer as vite, preview } from "vite";
 import { api } from "./http.js";
 import { memory } from "./store.js";
 import { seedDemo } from "./demo.js";
-import { supabaseUrl } from "./supabase.js";
+import { postgresConfig } from "./postgres.js";
 const port = Number(process.env.PORT || 5173);
-const demo = !["firebase", "supabase"].includes(process.env.LP_MODE || "");
-if (process.env.LP_MODE === "supabase" && !supabaseUrl())
-  throw new Error("Set SUPABASE_DB_URL before using Supabase mode.");
-if (supabaseUrl() && process.env.LP_MODE !== "supabase")
-  throw new Error("Set LP_MODE=supabase to use the configured database.");
+const mode = process.env.LP_MODE || "demo";
+const demo = mode === "demo";
+const connection = postgresConfig();
+if (!["firebase", "supabase", "prisma", "demo"].includes(mode))
+  throw new Error("Unknown LP_MODE.");
+if ((mode === "supabase" || mode === "prisma") && !connection)
+  throw new Error("Set the database connection for LP_MODE=" + mode + ".");
 if (
   demo &&
-  (process.env.FIREBASE_SERVICE_ACCOUNT ||
+  (process.env.LP_DATABASE_URL_POOLED ||
+    process.env.LP_DATABASE_URL ||
+    process.env.SUPABASE_DB_URL ||
+    process.env.FIREBASE_SERVICE_ACCOUNT ||
     process.env.VITE_FIREBASE_PROJECT_ID ||
     process.env.VITE_SUPABASE_URL)
 )
@@ -51,7 +56,7 @@ server.on("request", (req, res) => {
 server.listen(port, "127.0.0.1", () =>
   console.log(
     "LIVE PAROTO · " +
-      (demo ? "LOCAL DEMO" : "FIREBASE") +
+      (demo ? "LOCAL DEMO" : mode.toUpperCase()) +
       " · http://127.0.0.1:" +
       port,
   ),

@@ -1,22 +1,35 @@
 import { Pool, type PoolClient, type QueryResult } from "pg";
 import { supabaseRoot } from "./supabase-root.js";
-import type { Db, Read, Tx } from "./store.js";
+import { mapReads, type Db, type Read, type Tx } from "./store.js";
 import { initializeStall } from "./menu.js";
 import { check } from "./orders.js";
 import type { Staff } from "../src/model.js";
 
-// The Supabase Vercel integration supplies POSTGRES_URL and SUPABASE_URL.
-export function supabaseUrl() {
-  return (
-    process.env.SUPABASE_DB_URL ||
-    (process.env.SUPABASE_URL && process.env.POSTGRES_URL)
-  );
+type Provider = "prisma" | "supabase";
+type Connection = { provider: Provider; url: string };
+
+// Production is pinned to the new store. A broken or removed Prisma link
+// must never silently resume writing orders to the previous Supabase database.
+export function postgresConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): Connection | undefined {
+  const prisma = env.LP_DATABASE_URL_POOLED || env.LP_DATABASE_URL;
+  const mode =
+    env.LP_MODE ||
+    (prisma || env.VERCEL_ENV === "production" ? "prisma" : undefined);
+  if (mode === "prisma") {
+    if (!prisma) return;
+    return { provider: "prisma", url: prisma };
+  }
+  if (mode && mode !== "supabase") return;
+  const url = env.SUPABASE_DB_URL || (env.SUPABASE_URL && env.POSTGRES_URL);
+  if (url) return { provider: "supabase", url };
 }
 
 export function createPool(connectionString: string) {
   const url = new URL(connectionString);
   if (!["postgres:", "postgresql:"].includes(url.protocol))
-    throw Error("Use the Supabase PostgreSQL connection string.");
+    throw Error("Use a PostgreSQL connection string.");
   // pg accepts a query-string host override. Select trust for the actual host only.
   if (!url.hostname || url.searchParams.has("host"))
     throw Error("Specify the database host in the URL authority.");
@@ -152,7 +165,11 @@ async function changes<T>(client: PoolClient, work: (t: Tx) => Promise<T>) {
   return result;
 }
 
-export async function postgresStore(pool: Pool): Promise<Db> {
+export async function postgresStore(
+  pool: Pool,
+  provider: Provider,
+): Promise<Db> {
+  const prisma = provider === "prisma";
   await transaction(pool, async (client) => {
     const existing = await client.query(
       "select to_regclass('live_paroto.documents') as name",
@@ -172,7 +189,7 @@ export async function postgresStore(pool: Pool): Promise<Db> {
     }
     // Bootstrap only an explicitly selected, confirmed Auth user. A public
     // signup can never grant itself staff privileges.
-    const uid = process.env.SUPABASE_ADMIN_UID;
+    const uid = !prisma && process.env.SUPABASE_ADMIN_UID;
     if (uid) {
       await changes(client, async (t) => {
         if ((await t.list("users", undefined, 1)).length) return;
@@ -187,10 +204,22 @@ export async function postgresStore(pool: Pool): Promise<Db> {
       });
     }
   });
-  return {
+  if (prisma && process.env.VERCEL)
+    console.info("LIVE PAROTO Prisma Postgres ready");
+  const db: Db = {
     demo: false,
     ...reads((sql, args) => pool.query(sql, args)),
     tx: (work) => transaction(pool, (client) => changes(client, work)),
+    async catalogRead() {
+      // One consistent menu snapshot per refresh. No customer or staff records.
+      const { rows } = await pool.query(
+        `select path, data from live_paroto.documents
+         where path in ('settings/store','settings/token_sales','lucky_dip_campaigns/current')
+         or split_part(path, '/', 1) in ('menu_items','addons','categories','numbered_tokens','lucky_dip_tokens')`,
+      );
+      const docs = new Map<string, object>(rows.map((r) => [r.path, r.data]));
+      return mapReads(() => docs);
+    },
     staffAuth: {
       async verify(token) {
         const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -204,11 +233,42 @@ export async function postgresStore(pool: Pool): Promise<Db> {
           auth: { persistSession: false, autoRefreshToken: false },
         });
         const { data, error } = await client.auth.getUser(token);
-        return !error && data.user.email_confirmed_at
-          ? data.user.id
-          : undefined;
+        if (error || !data.user.email_confirmed_at || !data.user.email) return;
+        const { id, email } = data.user;
+        // Prisma has no Supabase auth.users table. Use the identity verified by
+        // the Auth API, never client-supplied email or role claims.
+        if (prisma) {
+          const path = "staff_identities/" + id;
+          const known = await db.get<{ email: string }>(path);
+          const bootstrap = id === process.env.LP_ADMIN_UID;
+          if (
+            known?.email !== email ||
+            (bootstrap && !(await db.get("users/" + id)))
+          ) {
+            await db.tx(async (t) => {
+              t.put(path, { id, email });
+              if (bootstrap && !(await t.list("users", undefined, 1)).length)
+                t.put("users/" + id, {
+                  id,
+                  email,
+                  active: true,
+                  role: "admin",
+                });
+            });
+          }
+        }
+        return id;
       },
       async find(email) {
+        if (prisma) {
+          const { rows } = await pool.query(
+            `select data->>'id' as id from live_paroto.documents
+             where split_part(path, '/', 1) = 'staff_identities'
+             and lower(data->>'email') = lower($1) limit 2`,
+            [email],
+          );
+          return rows.length === 1 ? rows[0].id : undefined;
+        }
         const result = await pool.query(
           `select id from auth.users where lower(email) = lower($1)
            and email_confirmed_at is not null and deleted_at is null
@@ -219,13 +279,20 @@ export async function postgresStore(pool: Pool): Promise<Db> {
       },
     },
   };
+  return db;
 }
 
 let database: Promise<Db> | undefined;
-export function supabase(connectionString: string) {
+export function postgres({ url, provider }: Connection) {
   if (!database) {
-    const pool = createPool(connectionString);
-    database = postgresStore(pool).catch(async (error) => {
+    if (
+      provider === "prisma" &&
+      process.env.VERCEL &&
+      !["pooled.db.prisma.io", "db.prisma.io"].includes(new URL(url).hostname)
+    )
+      throw Error("Expected the Prisma Postgres integration.");
+    const pool = createPool(url);
+    database = postgresStore(pool, provider).catch(async (error) => {
       database = undefined;
       await pool.end();
       throw error;

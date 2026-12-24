@@ -192,7 +192,10 @@ export default function Store() {
   const [cart, setCart] = useSaved<Basket>("lp.cart", {});
   const selection = useSaved<number[]>("lp.tokens", []);
   const [saved, setSaved] = useSaved<string[]>("lp.saved", []);
-  const [history, setHistory] = useSaved<Recent[]>("lp.receipts", []);
+  const [history, setHistory] = useSaved<Recent[]>(
+    import.meta.env.VITE_STALL_NAMESPACE + ".receipts",
+    [],
+  );
   const [receipt, setReceipt] = useState<Recent>();
   const [category, select] = useState("All Items");
   const [search, find] = useState("");

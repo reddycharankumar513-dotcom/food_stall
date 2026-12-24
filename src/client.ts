@@ -74,7 +74,17 @@ export function useLive<T>(topic: string, load: () => Promise<T>) {
           if (active) stop = c.watch(topic, tick, tick);
         })
         .catch(tick);
-    const timer = setInterval(tick, watch ? 20000 : connected ? 5000 : 2800);
+    const interval =
+      import.meta.env.VITE_STALL_NAMESPACE === "lp.prisma"
+        ? topic === "store"
+          ? 30000
+          : 5000
+        : watch
+          ? 20000
+          : connected
+            ? 5000
+            : 2800;
+    const timer = setInterval(tick, interval);
     document.addEventListener("visibilitychange", tick);
     return () => {
       active = false;

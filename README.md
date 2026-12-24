@@ -38,7 +38,17 @@ The demo persists in the ignored file `.local/demo.json`. For a clean session, s
 
 ## Connect a real stall
 
-### Supabase
+### Prisma Postgres on Vercel
+
+Production uses a fresh Prisma Postgres database. Connect the [Prisma Postgres integration](https://www.prisma.io/docs/guides/postgres/vercel) to **Production** with the prefix `LP`. Vercel supplies the server-only connection variables automatically. The API prefers `LP_DATABASE_URL_POOLED` and also accepts `LP_DATABASE_URL`. Keep these out of the client and source control. For local development use `LP_MODE=prisma` with a separate development database.
+
+The first API request creates the private stall table and seeds the four dishes and Extra Parotta. Stock starts at zero and ordering stays paused. Prior orders, payment records, staff roles and counters are not imported. A missing Prisma link cannot reactivate the old database. An intentional rollback to Supabase requires setting `LP_MODE=supabase` and redeploying. Keep orders paused during any switch. The databases have independent histories and order numbers.
+
+Staff login uses an optional, separate Supabase Auth connection. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and the first confirmed administrator's UUID in `LP_ADMIN_UID`, then redeploy. The administrator must sign in at `/admin` to initialize the first role. Remove `LP_ADMIN_UID` after setup. Other confirmed staff must sign in once before an administrator can assign their role by email. Verified identities alone grant no access. Set inventory and payment options before enabling **Accept orders**.
+
+### Supabase database alternative
+
+Set `LP_MODE=supabase` to select this backend explicitly in production.
 
 1. In the existing Supabase project, use **Connect → Transaction pooler** to copy the [PostgreSQL connection string](https://supabase.com/docs/guides/database/connecting-to-postgres) on port 6543. Replace the password placeholder with the URL-encoded database password. In Vercel, set the server-only Production variable `SUPABASE_DB_URL`. The Supabase integration's `POSTGRES_URL` also works when `SUPABASE_URL` is set. Use a separate database for previews.
 2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the same project's URL and publishable key. Vercel integration variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or legacy `SUPABASE_ANON_KEY`) also work. Never expose the database URL, a service-role key or a secret key to the browser.

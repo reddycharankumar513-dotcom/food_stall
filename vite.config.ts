@@ -3,6 +3,14 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   define: {
+    // Only a public namespace is embedded. Keep old device history separate.
+    "import.meta.env.VITE_STALL_NAMESPACE": JSON.stringify(
+      process.env.LP_MODE === "prisma" ||
+        (!process.env.LP_MODE &&
+          (process.env.LP_DATABASE_URL_POOLED || process.env.LP_DATABASE_URL))
+        ? "lp.prisma"
+        : "lp",
+    ),
     ...(process.env.SUPABASE_URL && {
       "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(
         process.env.SUPABASE_URL,

@@ -7,9 +7,38 @@ import { test } from "node:test";
 import { api } from "../server/http.js";
 import { catalog } from "../server/management.js";
 import { place, reserve, updateOrder } from "../server/orders.js";
-import { createPool, postgresStore } from "../server/supabase.js";
+import {
+  createPool,
+  postgresConfig,
+  postgresStore,
+} from "../server/postgres.js";
 import { supabaseRoot } from "../server/supabase-root.js";
 import type { Staff } from "../src/model.js";
+
+test("Prisma uses the dedicated pool and never falls back to the old database in production", () => {
+  const old = {
+    SUPABASE_DB_URL: "postgres://example.supabase.co/postgres",
+    VERCEL_ENV: "production",
+  };
+  const direct = "postgres://db.prisma.io/postgres";
+  const pooled = "postgres://pooled.db.prisma.io/postgres";
+  assert.equal(postgresConfig(old), undefined);
+  assert.equal(postgresConfig({ ...old, LP_MODE: "prisma" }), undefined);
+  assert.deepEqual(postgresConfig({ ...old, LP_DATABASE_URL: direct }), {
+    provider: "prisma",
+    url: direct,
+  });
+  const linked = {
+    ...old,
+    LP_DATABASE_URL: direct,
+    LP_DATABASE_URL_POOLED: pooled,
+  };
+  assert.deepEqual(postgresConfig(linked), { provider: "prisma", url: pooled });
+  assert.deepEqual(postgresConfig({ ...linked, LP_MODE: "supabase" }), {
+    provider: "supabase",
+    url: old.SUPABASE_DB_URL,
+  });
+});
 
 test("pg keeps strict TLS and scopes the Supabase CA to database hosts", async () => {
   const root = new X509Certificate(supabaseRoot);
@@ -21,6 +50,8 @@ test("pg keeps strict TLS and scopes the Supabase CA to database hosts", async (
   for (const [host, expected] of [
     ["aws-1-eu-west-1.pooler.supabase.com", supabaseRoot],
     ["db.example.supabase.co", supabaseRoot],
+    ["pooled.db.prisma.io", undefined],
+    ["db.prisma.io", undefined],
     ["aws-1-eu-west-1.pooler.supabase.com.example.org", undefined],
   ] as const) {
     const pool = createPool(
@@ -36,7 +67,7 @@ test("pg keeps strict TLS and scopes the Supabase CA to database hosts", async (
 
 const connection = process.env.LP_TEST_DATABASE_URL;
 test(
-  "Supabase storage persists orders and serializes concurrent reservations",
+  "Prisma starts fresh, isolates old data, persists orders and serializes concurrent reservations",
   { skip: !connection },
   async (t) => {
     const url = new URL(connection!);
@@ -57,11 +88,23 @@ test(
       "insert into auth.users values ($1, 'owner@example.test', now(), null, null)",
       [uid],
     );
-    const db = await postgresStore(pool);
-    const admin = await db.get<Staff>("users/" + uid);
+    const previous = await postgresStore(pool, "supabase");
+    const admin = await previous.get<Staff>("users/" + uid);
     assert.equal(admin?.role, "admin");
-    assert.equal(await db.staffAuth!.find("owner@example.test"), uid);
-    assert.equal(await db.staffAuth!.find("stranger@example.test"), undefined);
+    assert.equal(await previous.staffAuth!.find("owner@example.test"), uid);
+    assert.equal(
+      await previous.staffAuth!.find("stranger@example.test"),
+      undefined,
+    );
+    // Separate schemas in the disposable loopback database simulate a cutover.
+    await previous.tx(async (tx) => tx.put("settings/sequence", { n: 375 }));
+    await pool.query(
+      "alter schema live_paroto rename to previous_stall; alter schema auth rename to previous_auth",
+    );
+    const db = await postgresStore(pool, "prisma");
+    assert.deepEqual(await db.list("users"), []);
+    assert.deepEqual(await db.list("orders"), []);
+    assert.equal(await db.get("settings/sequence"), undefined);
     const initial = await catalog(db);
     assert.equal(initial.demo, false);
     assert.equal(initial.config.open, false);
@@ -113,7 +156,7 @@ test(
     );
     assert.equal(approved[0].orderId, "LP-0001");
     assert.deepEqual(approved[0], approved[1]);
-    const again = await postgresStore(pool);
+    const again = await postgresStore(pool, "prisma");
     assert.deepEqual(await again.get("order_ids/LP-0001"), { order: order.id });
     const data = await catalog(again);
     assert.equal(data.items.find((i) => i.id === bun.id)?.stock, 1);
@@ -168,7 +211,10 @@ test(
     assert(address && typeof address !== "string");
     process.env.SUPABASE_URL = "http://127.0.0.1:" + address.port;
     process.env.SUPABASE_PUBLISHABLE_KEY = "test-public-key";
-    process.env.SUPABASE_DB_URL = connection;
+    process.env.LP_MODE = "prisma";
+    process.env.LP_DATABASE_URL_POOLED = connection;
+    process.env.SUPABASE_DB_URL = "postgres://127.0.0.1:1/unused";
+    delete process.env.LP_ADMIN_UID;
     const app = createServer(api());
     app.listen(0, "127.0.0.1");
     await once(app, "listening");
@@ -191,12 +237,24 @@ test(
     assert.equal(menu.numberedTokens[0].state, "Allocated");
     assert.equal((await post("board")).status, 401);
     assert.equal((await post("board", "bad-session")).status, 401);
+    assert.equal((await post("board", "confirmed-user")).status, 403);
+    assert.deepEqual(await db.list("users"), []);
+    assert.equal(await db.staffAuth!.find("OWNER@example.test"), uid);
+    process.env.LP_ADMIN_UID = uid;
     const board = await post("board", "confirmed-user");
     assert.equal(board.status, 200);
     const dashboard = await board.json();
     assert.equal(dashboard.me.id, uid);
     assert.equal(dashboard.orders[0].id, order.id);
     assert.equal(dashboard.orders[0].orderId, "LP-0001");
+    assert.deepEqual(
+      (
+        await pool.query(
+          "select data from previous_stall.documents where path='settings/sequence'",
+        )
+      ).rows[0].data,
+      { n: 375 },
+    );
     for (const id of ["LP-0001", " #lp - 1 ", "1", "PAY-0001"]) {
       const result = await post("track", "", { id, mobile: order.mobile });
       assert.equal(result.status, 200);

@@ -23,10 +23,33 @@ export type Tx = Read & {
 };
 export interface Db extends Read {
   tx: <T>(work: (t: Tx) => Promise<T>) => Promise<T>;
+  catalogRead?: () => Promise<Read>;
   demo: boolean;
   staffAuth?: {
     verify: (token: string) => Promise<string | undefined>;
     find: (email: string) => Promise<string | undefined>;
+  };
+}
+export function mapReads(source: () => Map<string, object>): Read {
+  return {
+    async get<T>(path: string) {
+      return structuredClone(source().get(path)) as T | undefined;
+    },
+    async list<T>(
+      name: string,
+      filter?: [string, "==" | "<=", string | number],
+      limit?: number,
+    ) {
+      return Array.from(source())
+        .filter(([path, val]) => {
+          if (!path.startsWith(name + "/")) return false;
+          if (!filter) return true;
+          const v = (val as Record<string, number | string>)[filter[0]];
+          return filter[1] === "==" ? v === filter[2] : v <= filter[2];
+        })
+        .slice(0, limit)
+        .map(([, v]) => structuredClone(v) as T);
+    },
   };
 }
 export function memory(file?: string): Db {
@@ -34,36 +57,14 @@ export function memory(file?: string): Db {
     file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [],
   );
   let queue = Promise.resolve();
-  function reads(source: () => Map<string, object>): Read {
-    return {
-      async get<T>(path: string) {
-        return structuredClone(source().get(path)) as T | undefined;
-      },
-      async list<T>(
-        name: string,
-        filter?: [string, "==" | "<=", string | number],
-        limit?: number,
-      ) {
-        return Array.from(source())
-          .filter(([path, val]) => {
-            if (!path.startsWith(name + "/")) return false;
-            if (!filter) return true;
-            const v = (val as Record<string, number | string>)[filter[0]];
-            return filter[1] === "==" ? v === filter[2] : v <= filter[2];
-          })
-          .slice(0, limit)
-          .map(([, v]) => structuredClone(v) as T);
-      },
-    };
-  }
   return {
     demo: true,
-    ...reads(() => data),
+    ...mapReads(() => data),
     tx(work) {
       const result = queue.then(async () => {
         const next = new Map(data);
         const value = await work({
-          ...reads(() => next),
+          ...mapReads(() => next),
           put: (p, v) => next.set(p, structuredClone(v)),
           remove: (p) => next.delete(p),
         });

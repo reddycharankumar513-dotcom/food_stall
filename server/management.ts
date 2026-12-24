@@ -39,7 +39,8 @@ function photo(t: Tx, value: string) {
   return "/api/stall?photo=" + id;
 }
 
-export async function catalog(db: Db, staff = false): Promise<Catalog> {
+export async function catalog(store: Db, staff = false): Promise<Catalog> {
+  const db = store.catalogRead ? await store.catalogRead() : store;
   const [config, c, food, addons, cats, tokenSales, numbered] =
     await Promise.all([
       readConfig(db),
@@ -81,7 +82,7 @@ export async function catalog(db: Db, staff = false): Promise<Catalog> {
           menuCategory(name) &&
           items.some((i) => !i.addon && i.category === name),
       ),
-    demo: db.demo,
+    demo: store.demo,
   };
 }
 export async function board(db: Db, me: Staff, kitchen = false) {
