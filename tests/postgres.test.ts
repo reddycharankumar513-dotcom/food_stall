@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID, X509Certificate } from "node:crypto";
+import { Client } from "pg";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -7,7 +8,31 @@ import { api } from "../server/http.js";
 import { catalog } from "../server/management.js";
 import { place, reserve, updateOrder } from "../server/orders.js";
 import { createPool, postgresStore } from "../server/supabase.js";
+import { supabaseRoot } from "../server/supabase-root.js";
 import type { Staff } from "../src/model.js";
+
+test("pg keeps strict TLS and scopes the Supabase CA to database hosts", async () => {
+  const root = new X509Certificate(supabaseRoot);
+  assert(root.ca);
+  assert.equal(
+    root.fingerprint256,
+    "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA",
+  );
+  for (const [host, expected] of [
+    ["aws-1-eu-west-1.pooler.supabase.com", supabaseRoot],
+    ["db.example.supabase.co", supabaseRoot],
+    ["aws-1-eu-west-1.pooler.supabase.com.example.org", undefined],
+  ] as const) {
+    const pool = createPool(
+      `postgres://${host}:6543/postgres?ssl=no-verify&sslmode=disable&sslrootcert=ignore`,
+    );
+    // Exercise pg's URL parsing without opening a network connection.
+    const client = new Client(pool.options);
+    assert.deepEqual(client.ssl, { rejectUnauthorized: true, ca: expected });
+    await pool.end();
+  }
+  assert.throws(() => createPool("postgres://localhost/db?host=example.org"));
+});
 
 const connection = process.env.LP_TEST_DATABASE_URL;
 test(

@@ -19,6 +19,22 @@ import {
 import { gateway } from "./razorpay.js";
 import * as v from "./validation.js";
 
+// Log only known diagnostic codes. Driver messages can contain credentials.
+const safeCodes = new Set([
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "CERT_HAS_EXPIRED",
+  "ERR_INVALID_URL",
+  "ENOTFOUND",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "28P01", // Invalid password
+  "42501", // Insufficient privilege
+  "42P01", // Missing table
+]);
+
 async function getStaff(db: Db, req: IncomingMessage) {
   let id = "demo";
   if (!db.demo) {
@@ -197,11 +213,14 @@ export function api(local?: Db) {
       const invalid = error instanceof ZodError || error instanceof SyntaxError;
       res.statusCode =
         error instanceof Problem ? error.status : invalid ? 400 : 500;
-      if (res.statusCode === 500)
+      if (res.statusCode === 500) {
+        const code =
+          error instanceof Error && "code" in error ? error.code : null;
         console.error(
           "LIVE PAROTO API",
-          error instanceof Error ? error.name : "Error",
+          typeof code === "string" && safeCodes.has(code) ? code : "Error",
         );
+      }
       res.end(
         JSON.stringify({
           error:

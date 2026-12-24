@@ -2,6 +2,42 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
+import { api } from "../server/http.js";
+import { memory } from "../server/store.js";
+
+test("API errors log known codes without exposing driver details", async (t) => {
+  const log = t.mock.method(console, "error", () => {});
+  let code = "SELF_SIGNED_CERT_IN_CHAIN";
+  const db = memory();
+  db.list = async () => {
+    throw Object.assign(new Error("private driver details"), { code });
+  };
+  const server = createServer(api(db));
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  for (const expected of ["SELF_SIGNED_CERT_IN_CHAIN", "Error"]) {
+    const response: Response = await fetch(
+      `http://127.0.0.1:${address.port}/api/stall`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "catalog" }),
+      },
+    );
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      error: "The stall service is unavailable. Please try again.",
+    });
+    assert.deepEqual(log.mock.calls.at(-1)?.arguments, [
+      "LIVE PAROTO API",
+      expected,
+    ]);
+    code = "private unexpected value";
+  }
+});
 
 test("Vercel without Firebase serves a closed menu and rejects all live actions", async (t) => {
   const previous = { ...process.env };

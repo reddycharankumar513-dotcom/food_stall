@@ -1,4 +1,5 @@
 import { Pool, type PoolClient, type QueryResult } from "pg";
+import { supabaseRoot } from "./supabase-root.js";
 import type { Db, Read, Tx } from "./store.js";
 import { initializeStall } from "./menu.js";
 import { check } from "./orders.js";
@@ -16,15 +17,27 @@ export function createPool(connectionString: string) {
   const url = new URL(connectionString);
   if (!["postgres:", "postgresql:"].includes(url.protocol))
     throw Error("Use the Supabase PostgreSQL connection string.");
+  // pg accepts a query-string host override. Select trust for the actual host only.
+  if (!url.hostname || url.searchParams.has("host"))
+    throw Error("Specify the database host in the URL authority.");
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
   if (local && process.env.VERCEL) throw Error("Use a hosted database.");
+  const supabaseHost =
+    /^(?:[a-z0-9-]+\.pooler\.supabase\.com|db\.[a-z0-9]+\.supabase\.co)$/i.test(
+      url.hostname,
+    );
   // Do not allow a URL option to override certificate verification.
   for (const key of [...url.searchParams.keys()])
     if (key.startsWith("ssl") || key === "uselibpqcompat")
       url.searchParams.delete(key);
   const pool = new Pool({
     connectionString: url.toString(),
-    ssl: local ? false : { rejectUnauthorized: true },
+    ssl: local
+      ? false
+      : {
+          rejectUnauthorized: true,
+          ca: supabaseHost ? supabaseRoot : undefined,
+        },
     max: 3,
     connectionTimeoutMillis: 8000,
     idleTimeoutMillis: 10000,
