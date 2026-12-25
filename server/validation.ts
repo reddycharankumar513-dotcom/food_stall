@@ -27,42 +27,11 @@ const items = z
   .array(z.object({ id, qty: number.min(1).max(100) }))
   .min(1)
   .max(50);
-const foodReservation = z.object({
-  kind: z.literal("food").optional(),
+export const reserve = z.object({
   key,
   items,
-  tokens: z.array(number.min(1)).max(10),
   total: number,
-  campaign: id,
 });
-const numberedReservation = z.object({
-  key,
-  total: number,
-  tokens: z.array(number.min(1)).min(1).max(10),
-  campaign: z.never().optional(),
-});
-export const reserve = z.union([
-  foodReservation,
-  numberedReservation.extend({
-    kind: z.literal("tokens"),
-    items: z.array(z.never()).max(0).optional(),
-  }),
-  numberedReservation.extend({ kind: z.literal("mixed"), items }),
-]);
-export const tokenSales = z
-  .object({
-    active: bool,
-    start: number.min(1).max(999999),
-    count: z
-      .int()
-      .min(1, "Enter the last number after the first.")
-      .max(1000, "Use up to 1,000 numbers."),
-    limit: number.min(1).max(10),
-  })
-  .refine(
-    (s) => s.start + s.count - 1 <= 999999 && s.limit <= s.count,
-    "Check the range and per-order limit.",
-  );
 export const release = z.object({ key });
 const checkout = z.object({
   key,
@@ -126,24 +95,6 @@ export const config = z.object({
   online: bool,
   pickupRequired: bool,
 });
-export const campaign = z
-  .object({
-    active: bool,
-    start: number.min(1).max(999999),
-    count: z
-      .int()
-      .min(1, "Last token must be at least the first token.")
-      .max(1000, "Use up to 1,000 numbers per campaign."),
-    limit: number.min(1).max(10),
-    minimum: number,
-    prize: text,
-    drawAt: z.int().nonnegative().max(8640000000000000),
-    reset: bool,
-  })
-  .refine(
-    (c) => c.start + c.count - 1 <= 999999,
-    "Last token cannot exceed 999999.",
-  );
 export const expense = z.object({
   partnerId: z.union([z.uuid(), z.literal("")]).optional(),
   key: z.uuid().optional(),

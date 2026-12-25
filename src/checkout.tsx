@@ -2,9 +2,6 @@ import { useState, useEffect, useRef, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowRight,
-  Ticket,
-  Gift,
-  Shuffle,
   ShoppingBag,
   Printer,
   Clock,
@@ -17,15 +14,8 @@ import {
   receiptNumber,
   foodSubtotal,
   itemLabel,
-  hasPaidTokens,
-  lineLabel,
-  tokenTitle,
-  tokenLabel,
   money,
   stages,
-  tokenNumbers,
-  tokenPrice,
-  inTokenRange,
   unit,
   when,
   type Basket,
@@ -38,7 +28,6 @@ import {
 } from "./model";
 import { Field, Modal, Notice, Qty, Upload, Brand, StallName } from "./ui";
 import { api, pad, useLive, useTask } from "./client";
-import { tokenOptions, type TokenSelection } from "./tokenOrder";
 export type Recent = {
   id: string;
   key: string;
@@ -47,7 +36,6 @@ export type Recent = {
 };
 type CartProps = {
   data: Catalog;
-  selection: TokenSelection;
   refresh: () => Promise<void>;
   cart: Basket;
   change: (id: string, n: number) => void;
@@ -69,7 +57,7 @@ function Lines({ lines, total }: { lines: Line[]; total: number }) {
       {lines.map((l) => (
         <p className="row" key={l.id}>
           <span>
-            {l.qty} × {lineLabel(l)}
+            {l.qty} × {l.name}
           </span>
           <b>{money(l.qty * l.price)}</b>
         </p>
@@ -81,106 +69,33 @@ function Lines({ lines, total }: { lines: Line[]; total: number }) {
     </div>
   );
 }
-function CartTokenRow({
-  sale,
-  limit,
-}: {
-  sale: ReturnType<typeof tokenOptions>;
-  limit: number;
-}) {
-  const { selected, next, conflict, canSell } = sale;
-  const qty = selected.length;
-  const consecutive =
-    qty > 2 && selected.every((n, i) => n === selected[0] + i);
-  let detail = "";
-  if (!canSell) detail = "Sales paused";
-  else if (!qty && next === undefined) detail = "Sold out";
-  else if (consecutive) detail = "#" + selected[0] + "–#" + selected.at(-1);
-  else if (qty) detail = selected.map((n) => "#" + n).join(", ");
-
-  return (
-    <fieldset className="soft stack min-w-0" aria-label={tokenTitle}>
-      <div className="row">
-        <div>
-          <b>
-            {tokenTitle} ·{" "}
-            <span className="whitespace-nowrap">
-              {qty > 0 ? money(sale.total) : money(tokenPrice) + " each"}
-            </span>
-          </b>
-          <small className="block" aria-live="polite">
-            {detail}
-          </small>
-        </div>
-        <Qty
-          name={tokenLabel(1)}
-          showZero
-          count={qty}
-          max={canSell && next !== undefined ? limit : 0}
-          change={(n) => {
-            const number = n > qty ? next : (conflict ?? selected.at(-1));
-            if (number !== undefined) sale.pick(number);
-          }}
-        />
-      </div>
-      <Notice error={sale.error} />
-    </fieldset>
-  );
-}
 
 export function Cart({
   cart,
   data,
-  selection,
   refresh,
   close,
   change,
   complete,
   walkIn = false,
 }: CartProps) {
-  const { config: s, campaign: c } = data;
+  const { config: s } = data;
   const [hold, setHold] = useState<Hold>();
-  const [dip, show] = useState(false);
-  const [selected, choose] = useState<number[]>([]);
   const key = useRef(crypto.randomUUID());
   const { error, busy, run } = useTask();
-  const sale = tokenOptions(data, selection, walkIn);
-  const qty = sale.selected.length;
-  const now = useTime();
   const items = data.items.filter((i) => i.enabled && cart[i.id] > 0);
-  const total = foodSubtotal(items, cart) + sale.total;
+  const total = foodSubtotal(items, cart);
   const addonsOnly = items.length > 0 && items.every((i) => i.addon);
   const channelOpen = walkIn ? s.offlineOpen : s.open;
   const available = availableMethods(s, walkIn);
   const canCheckout =
-    channelOpen &&
-    available.length > 0 &&
-    !busy &&
-    !addonsOnly &&
-    (!qty || (sale.canSell && !sale.error));
+    channelOpen && available.length > 0 && !busy && !addonsOnly;
   const count = items.reduce((a, i) => a + cart[i.id], 0);
-  const eligible =
-    !qty && c.active && (!c.drawAt || now < c.drawAt) && total >= c.minimum;
-  const tokens = eligible ? selected.filter((n) => inTokenRange(c, n)) : [];
-  const blocked = new Map(data.tokens.map((t) => [t.number, t.state]));
-  const numbers = tokenNumbers(c);
-  function random() {
-    const available = numbers.filter(
-      (n) => !blocked.has(n) && !tokens.includes(n),
-    );
-    if (available.length)
-      choose([
-        ...tokens,
-        available[Math.floor(Math.random() * available.length)],
-      ]);
-  }
   function back() {
     if (busy) return;
     if (hold) {
       setHold(undefined);
       key.current = crypto.randomUUID();
-      choose([]);
-      show(false);
       void run(async () => {
         await api("release", { key: hold.id });
         await refresh();
@@ -194,9 +109,6 @@ export function Cart({
         key: key.current,
         items: items.map((i) => ({ id: i.id, qty: cart[i.id] })),
         total,
-        ...(qty
-          ? { kind: items.length ? "mixed" : "tokens", tokens: sale.selected }
-          : { tokens, campaign: c.id }),
       });
       setHold(result);
     });
@@ -208,7 +120,6 @@ export function Cart({
         data={data}
         walkIn={walkIn}
         complete={(row) => {
-          sale.clear();
           void refresh();
           complete(row);
         }}
@@ -218,7 +129,7 @@ export function Cart({
   return (
     <Modal title={walkIn ? "Walk-in order" : "Your cart"} close={back}>
       <fieldset className="stack min-w-0" disabled={busy}>
-        {!items.length && !qty && (
+        {!items.length && (
           <div className="empty">
             <ShoppingBag />
             <h3>Your cart is empty</h3>
@@ -263,103 +174,8 @@ export function Cart({
                 />
               </div>
             ))}
-        {(data.tokenSales.active || qty > 0) && (
-          <CartTokenRow sale={sale} limit={data.tokenSales.limit} />
-        )}
-        {(!!items.length || !!qty) && (
+        {!!items.length && (
           <>
-            {!qty && c.active && (!c.drawAt || c.drawAt > now) && (
-              <div className="stack promotion">
-                <div className="row">
-                  <Gift />
-                  <div className="grow">
-                    <b>Lucky Dip · Free</b>
-                    <p>{c.prize || "Optional promotion"}</p>
-                  </div>
-                  {eligible && (
-                    <button
-                      className="link"
-                      onClick={() => {
-                        show(!dip);
-                        choose([]);
-                      }}
-                    >
-                      {dip ? "Remove" : "Add Lucky Dip"}
-                    </button>
-                  )}
-                </div>
-                {!eligible && (
-                  <small>
-                    Available on orders of {money(c.minimum)} or more.
-                  </small>
-                )}
-                {dip && eligible && (
-                  <>
-                    <div className="row">
-                      <small>
-                        Choose up to {c.limit} ·{" "}
-                        {tokens.length
-                          ? tokens.map((n) => "#" + n).join(", ")
-                          : numbers[0] + "–" + numbers.at(-1)}
-                      </small>
-                      <button
-                        className="secondary"
-                        disabled={
-                          tokens.length >= c.limit ||
-                          blocked.size + tokens.length >= c.count
-                        }
-                        onClick={random}
-                      >
-                        <Shuffle size={15} />
-                        Random
-                      </button>
-                    </div>
-                    <div className="tokens">
-                      {numbers.map((n) => {
-                        const has = tokens.includes(n);
-                        return (
-                          <button
-                            key={n}
-                            className={
-                              has ? "Selected" : blocked.get(n) || "Available"
-                            }
-                            disabled={
-                              !has &&
-                              (blocked.has(n) || tokens.length >= c.limit)
-                            }
-                            aria-pressed={has}
-                            onClick={() =>
-                              choose(
-                                has
-                                  ? tokens.filter((x) => x !== n)
-                                  : [...tokens, n],
-                              )
-                            }
-                          >
-                            {pad(n)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="legend">
-                      {["Available", "Selected", "Reserved", "Allocated"].map(
-                        (t) => (
-                          <small key={t}>
-                            <i className={t} />
-                            {t}
-                          </small>
-                        ),
-                      )}
-                    </div>
-                    <small>
-                      Numbers are held at checkout. Tap a selected number to
-                      remove it.{" "}
-                      {c.drawAt ? "Draw " + when(c.drawAt) + " IST" : ""}
-                    </small>
-                  </>
-                )}
-              </div>
-            )}
             <strong className="row text-xl" aria-live="polite">
               Total <span>{money(total)}</span>
             </strong>
@@ -406,7 +222,6 @@ export function Checkout({
   back: () => void;
 }) {
   const s = data.config;
-  const sale = hold.kind === "tokens";
   const now = useTime();
   const { error, busy, run } = useTask();
   const channelOpen = walkIn ? s.offlineOpen : s.open;
@@ -456,7 +271,7 @@ export function Checkout({
     }).toString();
   return (
     <Modal
-      title={sale ? tokenTitle : "Checkout"}
+      title="Checkout"
       close={() => {
         if (!busy) back();
       }}
@@ -472,14 +287,6 @@ export function Checkout({
             : "Hold expired. Go back to start again."}
         </div>
         <Lines lines={hold.lines} total={hold.total} />
-        {!!hold.tokens.length && (
-          <p>
-            {hasPaidTokens(hold)
-              ? tokenLabel(hold.tokens.length)
-              : "Free Lucky Dip"}{" "}
-            · {hold.tokens.map((n) => "#" + n).join(", ")}
-          </p>
-        )}
         <div className="pair">
           <Field label={walkIn ? "Customer name (optional)" : "Your name"}>
             <input
@@ -501,24 +308,22 @@ export function Checkout({
             />
           </Field>
         </div>
-        {!sale && (
-          <div className="pair">
-            <Field
-              label={
-                s.pickupRequired ? "Pickup time" : "Pickup time (optional)"
-              }
-            >
-              <input type="time" name="pickup" required={s.pickupRequired} />
-            </Field>
-            <Field label="Kitchen note (optional)">
-              <input
-                name="instructions"
-                maxLength={140}
-                placeholder="Less spicy, for example"
-              />
-            </Field>
-          </div>
-        )}
+        <div className="pair">
+          <Field
+            label={
+              s.pickupRequired ? "Pickup time" : "Pickup time (optional)"
+            }
+          >
+            <input type="time" name="pickup" required={s.pickupRequired} />
+          </Field>
+          <Field label="Kitchen note (optional)">
+            <input
+              name="instructions"
+              maxLength={140}
+              placeholder="Less spicy, for example"
+            />
+          </Field>
+        </div>
         <fieldset>
           <legend>Payment method</legend>
           <div className="choices">
@@ -627,7 +432,6 @@ export function Receipt({
       setCopyMessage("Select and copy the number above.");
     }
   }
-  const sale = hasPaidTokens(o);
   const collect = o.stage !== "Completed" && o.stage !== "Cancelled";
   return (
     <div className="receipt stack">
@@ -655,7 +459,7 @@ export function Receipt({
       </div>
       <div className="soft stack">
         <b>{o.stage}</b>
-        {o.kind !== "tokens" && o.stage !== "Cancelled" && (
+        {o.stage !== "Cancelled" && (
           <div className="steps">
             {stages.slice(0, 5).map((stage, i) => (
               <span
@@ -672,7 +476,7 @@ export function Receipt({
         {collect && !paid && (
           <small>
             {o.method === "cash"
-              ? "Pay at the counter by " + when(o.tokenExpiry) + " IST."
+              ? "Pay at the counter by " + when(o.expiresAt) + " IST."
               : o.method === "upi"
                 ? "We’ll confirm your order once staff verify your transfer."
                 : "Payment is pending."}
@@ -680,24 +484,6 @@ export function Receipt({
         )}
       </div>
       <Lines lines={o.lines} total={o.total} />
-      {!!o.tokens.length && (
-        <div className="hint">
-          {sale ? <Ticket size={18} /> : <Gift size={18} />}
-          {sale ? tokenLabel(o.tokens.length) : "Free Lucky Dip"} ·{" "}
-          {o.tokensExpired ||
-          o.stage === "Cancelled" ||
-          o.payment === "Refunded"
-            ? "Released"
-            : paid
-              ? sale
-                ? "Issued"
-                : "Allocated"
-              : o.tokenExpiry
-                ? "Reserved until " + when(o.tokenExpiry)
-                : "Reserved for verification"}{" "}
-          · {o.tokens.map((n) => "#" + n).join(", ")}
-        </div>
-      )}
       <div>
         {o.name}
         {o.mobile && " · " + o.mobile}

@@ -64,49 +64,10 @@ export type Config = {
   online: boolean;
   pickupRequired: boolean;
 };
-export type Campaign = {
-  id: string;
-  active: boolean;
-  start: number;
-  count: number;
-  limit: number;
-  minimum: number;
-  prize: string;
-  drawAt: number;
-  winner: number;
-  published: boolean;
-};
-type TokenRange = Pick<Campaign, "start" | "count">;
-export type TokenSales = TokenRange & { active: boolean; limit: number };
-export const tokenPrice = 5000; // Paise per numbered token
-export const tokenLineId = "numbered-token";
-export const tokenTitle = "Lucky Dip Tokens";
-export const tokenLabel = (qty: number) =>
-  qty === 1 ? "Lucky Dip Token" : tokenTitle;
-export const defaultTokenSales: TokenSales = {
-  active: true,
-  start: 1303,
-  count: 98,
-  limit: 10,
-};
-export const tokenNumbers = ({ start, count }: TokenRange) =>
-  Array.from({ length: count }, (_, i) => start + i);
-export const inTokenRange = ({ start, count }: TokenRange, n: number) =>
-  n >= start && n < start + count;
-export type Token = {
-  number: number;
-  state: "Available" | "Reserved" | "Allocated";
-  order?: string;
-  expires?: number;
-};
 export type Catalog = {
-  tokenSales: TokenSales;
-  numberedTokens: Token[];
   items: Item[];
   categories: string[];
   config: Config;
-  campaign: Campaign;
-  tokens: Token[];
   demo: boolean;
 };
 export type Line = {
@@ -116,23 +77,14 @@ export type Line = {
   qty: number;
   addon: boolean;
 };
-// Show the current product name on older receipts without rewriting order history.
-export const lineLabel = (line: Line) =>
-  line.id === tokenLineId ? tokenLabel(line.qty) : line.name;
 export type Basket = Record<string, number>;
-// Older food orders may carry free promotional numbers, never paid tokens.
-type OrderKind = "tokens" | "mixed";
 export type Hold = {
-  kind?: OrderKind;
   id: string;
   expires: number;
   total: number;
   lines: Line[];
-  tokens: number[];
-  campaign: string;
 };
 export type Order = {
-  kind?: OrderKind;
   // The checkout reference stays stable across retries and payment callbacks.
   id: string;
   orderId?: string;
@@ -142,8 +94,6 @@ export type Order = {
   instructions: string;
   total: number;
   lines: Line[];
-  tokens: number[];
-  campaign: string;
   method: Method;
   reference: string;
   proof: boolean;
@@ -156,8 +106,7 @@ export type Order = {
   collection: string;
   walkIn: boolean;
   gateway?: string;
-  tokenExpiry: number;
-  tokensExpired: boolean;
+  expiresAt: number;
 };
 export const receiptNumber = (order: Pick<Order, "id" | "orderId">) =>
   order.orderId ?? order.id;
@@ -166,17 +115,6 @@ export function normalizeReference(value: string) {
   if (!match) return "";
   const digits = match[2].replace(/^0+(?=\d)/, "");
   return (match[1]?.toUpperCase() ?? "LP") + "-" + digits.padStart(4, "0");
-}
-export const hasPaidTokens = (order: Pick<Order, "kind">) =>
-  order.kind === "tokens" || order.kind === "mixed";
-export const foodLines = (order: Pick<Order, "kind" | "lines">) =>
-  hasPaidTokens(order)
-    ? order.lines.filter((line) => line.id !== tokenLineId)
-    : order.lines;
-export function tokenSubtotal(order: Order) {
-  const line =
-    hasPaidTokens(order) && order.lines.find((l) => l.id === tokenLineId);
-  return line ? line.qty * line.price : 0;
 }
 export type KitchenOrder = Pick<
   Order,
@@ -226,7 +164,6 @@ export type Board = Catalog & {
   partners: Partner[];
   partnerEntries: PartnerEntry[];
   logs: Entry[];
-  winners: (Campaign & { created: number })[];
 };
 export const unit = (i: Item) =>
   Math.round((i.price * (100 - i.discount)) / 100);
@@ -266,16 +203,4 @@ export const emptyConfig: Config = {
   upi: false,
   online: false,
   pickupRequired: false,
-};
-export const emptyCampaign: Campaign = {
-  id: "first",
-  active: false,
-  start: 1303,
-  count: 98,
-  limit: 2,
-  minimum: 0,
-  prize: "",
-  drawAt: 0,
-  winner: 0,
-  published: false,
 };

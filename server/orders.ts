@@ -1,24 +1,13 @@
 import { randomUUID, randomInt } from "node:crypto";
 import type {
-  Campaign,
   Config,
   Hold,
   Item,
   Line,
   Order,
   Staff,
-  Token,
-  TokenSales,
 } from "../src/model.js";
 import {
-  emptyCampaign,
-  defaultTokenSales,
-  foodLines,
-  hasPaidTokens,
-  tokenLineId,
-  tokenLabel,
-  tokenPrice,
-  inTokenRange,
   menuCategory,
   receiptNumber,
   itemLabel,
@@ -45,30 +34,6 @@ export function check(
 }
 export const itemPath = (id: string, addon: boolean) =>
   (addon ? "addons/" : "menu_items/") + id;
-export const campaignPath = "lucky_dip_campaigns/current";
-export const salesPath = "settings/token_sales";
-export const readTokenSales = async (t: Read) =>
-  (await t.get<TokenSales>(salesPath)) ?? defaultTokenSales;
-export async function readCampaign(t: Read) {
-  const c = await t.get<Campaign>(campaignPath);
-  if (!c || c.start != null) return c;
-  // Preserve any numbers already issued by an older, one-based campaign.
-  const issued = await t.list<Token>(
-    "lucky_dip_tokens",
-    ["campaign", "==", c.id],
-    1,
-  );
-  return issued.length || c.winner
-    ? { ...c, start: 1 }
-    : { ...c, start: emptyCampaign.start, count: emptyCampaign.count };
-}
-export const tokenPath = (id: string, n: number) =>
-  "lucky_dip_tokens/" + id + "_" + n;
-type Ticket = Token & { campaign: string; owner: string };
-type SaleToken = Token & { owner: string };
-const salePath = (n: number) => "numbered_tokens/" + n;
-const numberPath = (o: Hold | Order, n: number) =>
-  hasPaidTokens(o) ? salePath(n) : tokenPath(o.campaign, n);
 type Booking = Hold & { order?: string; walkIn?: boolean };
 function canSell(actor?: Staff) {
   return actor?.active && (actor.role === "admin" || actor.role === "cashier");
@@ -159,8 +124,7 @@ export async function reserve(
   const walkIn = !!actor;
   check(!walkIn || canSell(actor), "Cashier access required.", 403);
   const b = v.reserve.parse(input);
-  const items = b.items ?? [];
-  const kind = b.kind === "food" ? undefined : b.kind;
+  const items = b.items;
   return db.tx(async (t) => {
     const prior = await t.get<Booking>("holds/" + b.key);
     check(
@@ -168,15 +132,13 @@ export async function reserve(
       "This checkout was already submitted.",
     );
     if (prior) {
-      const food = foodLines(prior);
       check(
         !!prior.walkIn === walkIn &&
-          prior.kind === kind &&
-          prior.campaign === (b.campaign ?? "") &&
-          food.length === items.length &&
-          items.every((i, k) => i.id === food[k].id && i.qty === food[k].qty) &&
-          prior.total === b.total &&
-          prior.tokens.join() === b.tokens.join(),
+          prior.lines.length === items.length &&
+          items.every(
+            (i, k) => i.id === prior.lines[k].id && i.qty === prior.lines[k].qty,
+          ) &&
+          prior.total === b.total,
         "Checkout details changed. Please start again.",
       );
       check(
@@ -201,7 +163,6 @@ export async function reserve(
     );
     const lines: Line[] = await Promise.all(
       items.map(async ({ id, qty }) => {
-        check(id !== tokenLineId, "Choose tokens using the token selector.");
         const item =
           (await t.get<Item>(itemPath(id, false))) ??
           (await t.get<Item>(itemPath(id, true)));
@@ -226,78 +187,20 @@ export async function reserve(
       }),
     );
     check(
-      kind === "tokens" || lines.some((l) => !l.addon),
+      lines.some((l) => !l.addon),
       "Add a menu item first.",
     );
-    if (kind === "mixed" || kind === "tokens") {
-      const sales = await readTokenSales(t);
-      check(sales.active, "Lucky Dip Token sales are paused.");
-      const qty = b.tokens.length;
-      check(
-        qty <= sales.limit && new Set(b.tokens).size === qty,
-        "Check the selected Lucky Dip Token numbers.",
-      );
-      for (const number of b.tokens) {
-        const path = salePath(number);
-        check(
-          inTokenRange(sales, number) && !(await t.get(path)),
-          "Lucky Dip Token " + number + " is unavailable. Choose another.",
-        );
-        t.put(path, { number, owner: b.key, expires, state: "Reserved" });
-      }
-      lines.push({
-        id: tokenLineId,
-        name: tokenLabel(qty),
-        qty,
-        price: tokenPrice,
-        addon: false,
-      });
-    }
     const total = lines.reduce((sum, i) => sum + i.price * i.qty, 0);
     check(total === b.total, "Prices changed. Please review your cart.");
-    if (!kind && b.tokens.length) {
-      const c = await readCampaign(t);
-      check(
-        c?.active &&
-          c.id === b.campaign &&
-          !c.winner &&
-          (!c.drawAt || c.drawAt > now),
-        "The Lucky Dip is closed.",
-      );
-      check(
-        b.tokens.length <= c.limit &&
-          total >= c.minimum &&
-          new Set(b.tokens).size === b.tokens.length,
-        "Check your token eligibility.",
-      );
-      for (const number of b.tokens) {
-        const path = tokenPath(c.id, number);
-        check(
-          inTokenRange(c, number) && !(await t.get(path)),
-          "Token " + number + " is unavailable. Choose another.",
-        );
-        t.put(path, {
-          campaign: c.id,
-          owner: b.key,
-          number,
-          state: "Reserved",
-          expires,
-        });
-      }
-    }
     const hold: Booking = {
       ...(walkIn && { walkIn }),
-      ...(kind && { kind }),
       lines,
-      tokens: b.tokens,
-      campaign: b.campaign ?? "",
       id: b.key,
       total,
       expires,
     };
     t.put("holds/" + b.key, hold);
     signal(t);
-    if (hasPaidTokens(hold)) signal(t, "staff");
     return hold;
   });
 }
@@ -311,21 +214,14 @@ export async function release(db: Db, key: string, now: number, force = false) {
       if (!order || order.payment === "Paid" || order.payment === "Refunded")
         return;
       if (order.method === "cash") {
-        await restock(t, foodLines(order));
+        await restock(t, order.lines);
         order.stage = "Cancelled";
         order.payment = "Failed";
       }
-      order.tokensExpired = !!order.tokens.length;
       order.updated = now;
       record(t, order, "system", "Reservation expired");
-    } else await restock(t, foodLines(hold));
-    for (const n of hold.tokens) {
-      const path = numberPath(hold, n);
-      const ticket = await t.get<SaleToken>(path);
-      if (ticket?.owner === key && ticket.state === "Reserved") t.remove(path);
-    }
+    } else await restock(t, hold.lines);
     t.remove("holds/" + key);
-    if (hasPaidTokens(hold)) signal(t, "staff");
     signal(t);
   });
 }
@@ -376,8 +272,7 @@ export async function place(
         "Online orders only accept Razorpay.",
       );
     }
-    const tokensOnly = h.kind === "tokens";
-    check(tokensOnly || !s.pickupRequired || b.pickup, "Choose a pickup time.");
+    check(!s.pickupRequired || b.pickup, "Choose a pickup time.");
     const id = await nextNumber(t, "PAY");
     const upi = b.method === "upi";
     if (upi) {
@@ -390,19 +285,15 @@ export async function place(
       t.put(ref, { order: id });
       if (b.proof) t.put("proofs/" + id, { image: b.proof });
     }
-    // A submitted transfer must be reconciled before its numbers can be resold.
-    const expires = hasPaidTokens(h) && b.method !== "cash" ? 0 : now + 1800000;
+    const expires = b.method === "cash" ? now + 1800000 : 0;
     const o: Order = {
-      ...(h.kind && { kind: h.kind }),
       id,
       name: b.name,
       mobile: b.mobile,
-      pickup: tokensOnly ? "" : b.pickup,
-      instructions: tokensOnly ? "" : b.instructions,
+      pickup: b.pickup,
+      instructions: b.instructions,
       total: h.total,
       lines: h.lines,
-      tokens: h.tokens,
-      campaign: h.campaign,
       method: b.method,
       proof: upi && !!b.proof,
       reference: upi ? b.reference : "",
@@ -414,18 +305,8 @@ export async function place(
       refundedAt: 0,
       collection: "",
       walkIn: b.walkIn,
-      tokenExpiry: expires,
-      tokensExpired: false,
+      expiresAt: expires,
     };
-    for (const number of h.tokens) {
-      const path = numberPath(h, number);
-      const ticket = await t.get<SaleToken>(path);
-      check(
-        ticket?.owner === b.key && ticket.state === "Reserved",
-        "Token hold expired.",
-      );
-      t.put(path, { ...ticket, order: id, expires });
-    }
     if (expires) t.put("holds/" + b.key, { ...h, order: id, expires });
     else t.remove("holds/" + b.key);
     t.put("receipts/" + b.key, { order: id });
@@ -456,12 +337,6 @@ export async function updateOrder(
     const order = await t.get<Order>("orders/" + id);
     check(order, "Order not found.", 404);
     const o = { ...order, updated: now };
-    const tokensOnly = o.kind === "tokens";
-    check(
-      !tokensOnly || actor.role !== "kitchen",
-      "Cashier access required.",
-      403,
-    );
     const key = (await t.get<{ key: string }>("keys/" + id))?.key;
     check(key, "This receipt needs review before updating it.", 409);
     if (verifiedGateway) {
@@ -480,7 +355,7 @@ export async function updateOrder(
           (o.method !== "online" || verifiedGateway),
         "Cannot verify this payment.",
       );
-      check(o.method !== "cash" || o.tokenExpiry > now, "Cash order expired.");
+      check(o.method !== "cash" || o.expiresAt > now, "Cash order expired.");
       if (id.startsWith("PAY-")) {
         o.orderId = await nextNumber(t, "LP");
         t.put("order_ids/" + o.orderId, { order: id });
@@ -489,7 +364,7 @@ export async function updateOrder(
       }
       o.collection ||= String(randomInt(10000000, 100000000));
       o.payment = "Paid";
-      o.stage = tokensOnly ? "Ready for pickup" : "Confirmed";
+      o.stage = "Confirmed";
       o.paidAt = now;
     } else if (op === "reject" || op === "cancel" || op === "refund") {
       if (op === "refund") {
@@ -513,7 +388,7 @@ export async function updateOrder(
         o.payment = "Failed";
       }
       if (o.stage === "Pending payment" || o.stage === "Confirmed")
-        await restock(t, foodLines(o));
+        await restock(t, o.lines);
       if (o.stage !== "Completed") o.stage = "Cancelled";
     } else {
       const next = {
@@ -535,52 +410,7 @@ export async function updateOrder(
         );
       o.stage = to;
     }
-    if (!kitchen && hasPaidTokens(o)) {
-      for (const n of o.tokens) {
-        const path = salePath(n);
-        const ticket = await t.get<SaleToken>(path);
-        check(
-          ticket?.owner === key && ticket.order === receiptNumber(order),
-          "Token reservation does not match this order.",
-        );
-        if (op === "approve") {
-          check(ticket.state === "Reserved", "Token already allocated.");
-          t.put(path, {
-            ...ticket,
-            order: receiptNumber(o),
-            state: "Allocated",
-            expires: 0,
-          });
-        } else if (order.stage !== "Completed") t.remove(path);
-      }
-      t.remove("holds/" + key);
-      signal(t);
-    } else if (!kitchen) {
-      const campaign = await t.get<Campaign>(campaignPath);
-      for (const n of o.tokens) {
-        const path = tokenPath(o.campaign, n);
-        const ticket = await t.get<Ticket>(path);
-        if (
-          op === "approve" &&
-          (!ticket ||
-            ticket.owner !== key ||
-            o.tokenExpiry <= now ||
-            campaign?.id !== o.campaign ||
-            campaign.winner)
-        ) {
-          o.tokensExpired = true;
-        }
-        if (ticket?.owner !== key) continue;
-        if (op === "approve" && !o.tokensExpired)
-          t.put(path, {
-            ...ticket,
-            order: receiptNumber(o),
-            state: "Allocated",
-            expires: 0,
-          });
-        else if (!(campaign?.winner && campaign.id === o.campaign))
-          t.remove(path);
-      }
+    if (!kitchen) {
       t.remove("holds/" + key);
       signal(t);
     }

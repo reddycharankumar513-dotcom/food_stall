@@ -1,11 +1,10 @@
-import { Banknote, ShoppingBag, Ticket } from "lucide-react";
+import { Banknote, ShoppingBag } from "lucide-react";
 import { Qty } from "./ui";
 import {
   dateIST,
   foodSubtotal,
   itemLabel,
   money,
-  tokenPrice,
   unit,
   type Basket,
   type Board,
@@ -17,18 +16,14 @@ export function Counter({
   orders,
   cart,
   change,
-  tokens,
   review,
-  chooseTokens,
   clear,
 }: {
   data: Board;
   orders: Order[];
   cart: Basket;
   change: (id: string, n: number) => void;
-  tokens: number;
   review: () => void;
-  chooseTokens: () => void;
   clear: () => void;
 }) {
   const today = dateIST(Date.now());
@@ -49,7 +44,7 @@ export function Counter({
   ];
   const food = data.items.filter((i) => !i.addon && i.enabled);
   const qty = Object.values(cart).reduce((sum, n) => sum + n, 0);
-  const total = foodSubtotal(data.items, cart) + tokens * tokenPrice;
+  const total = foodSubtotal(data.items, cart);
   const offlineOpen = data.config.offlineOpen;
   const payment = data.config.cash || data.config.upi;
   return (
@@ -111,17 +106,7 @@ export function Counter({
           </p>
         )}
         <div className="toolbar counter-total">
-          {data.tokenSales.active && (
-            <button
-              className="secondary"
-              disabled={!offlineOpen}
-              onClick={chooseTokens}
-            >
-              <Ticket size={17} />
-              Tokens{tokens > 0 && " · " + tokens}
-            </button>
-          )}
-          {qty + tokens > 0 && (
+          {qty > 0 && (
             <button className="link" onClick={clear}>
               Clear
             </button>

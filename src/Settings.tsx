@@ -2,18 +2,10 @@ import { useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   categories,
-  receiptNumber,
   itemLabel,
-  tokenNumbers,
-  tokenPrice,
-  tokenTitle,
-  hasPaidTokens,
-  tokenSubtotal,
-  type Board,
   money,
   unit,
   when,
-  type Campaign,
   type Config,
   type Item,
   type Staff,
@@ -36,8 +28,6 @@ const blank: Item = {
   veg: true,
   enabled: true,
 };
-const ist = (time: number) =>
-  time ? new Date(time + 19800000).toISOString().slice(0, 16) : "";
 function values(e: FormEvent<HTMLFormElement>) {
   e.preventDefault();
   return Object.fromEntries(new FormData(e.currentTarget)) as Record<
@@ -285,213 +275,6 @@ function Website({
     </form>
   );
 }
-function CampaignForm({
-  c,
-  save,
-  busy,
-}: {
-  c: Campaign;
-  save: Save;
-  busy: boolean;
-}) {
-  function submit(e: FormEvent<HTMLFormElement>) {
-    const f = values(e);
-    save("campaign", {
-      active: !!f.active,
-      reset: !!c.published,
-      start: +f.start,
-      count: +f.end - +f.start + 1,
-      minimum: rupees(f.minimum),
-      limit: +f.limit,
-      prize: f.prize,
-      drawAt: f.drawAt ? Date.parse(f.drawAt + ":00+05:30") : 0,
-    });
-  }
-  return (
-    <form className="panel stack" onSubmit={submit}>
-      <h3>{c.published ? "New campaign" : "Free Lucky Dip"}</h3>
-      <label>
-        <input name="active" type="checkbox" defaultChecked={c.active} /> Offer
-        at checkout
-      </label>
-      <div className="pair">
-        <NumberInput
-          label="First token number"
-          name="start"
-          amount={c.start}
-          min={1}
-          max={999999}
-        />
-        <NumberInput
-          label="Last token number"
-          name="end"
-          amount={c.start + c.count - 1}
-          min={1}
-          max={999999}
-        />
-        <NumberInput
-          label="Tokens per order"
-          name="limit"
-          amount={c.limit}
-          min={1}
-          max={10}
-        />
-        <NumberInput
-          label="Minimum order (₹)"
-          name="minimum"
-          amount={c.minimum / 100}
-          decimal
-        />
-        <Field label="Earliest draw (IST)">
-          <input
-            name="drawAt"
-            type="datetime-local"
-            defaultValue={c.published ? "" : ist(c.drawAt)}
-          />
-        </Field>
-      </div>
-      <Field label="Prize details">
-        <input name="prize" defaultValue={c.prize} maxLength={140} />
-      </Field>
-      <button className="primary self-start" disabled={busy}>
-        {c.published ? "Start new campaign" : "Generate / update tokens"}
-      </button>
-    </form>
-  );
-}
-function NumberSales({
-  data,
-  save,
-  busy,
-}: {
-  data: Board;
-  save: Save;
-  busy: boolean;
-}) {
-  const s = data.tokenSales;
-  const numbers = tokenNumbers(s);
-  const tickets = new Map(data.numberedTokens.map((t) => [t.number, t]));
-  const sales = data.orders.filter(hasPaidTokens);
-  const verified = sales.filter((o) => o.payment === "Paid");
-  const rowStatus = (n: number) =>
-    tickets.get(n)?.state === "Allocated"
-      ? "Sold"
-      : tickets.get(n)?.state || "Available";
-  function submit(e: FormEvent<HTMLFormElement>) {
-    const f = values(e);
-    save("tokenSales", {
-      active: !!f.active,
-      start: +f.start,
-      count: +f.end - +f.start + 1,
-      limit: +f.limit,
-    });
-  }
-  return (
-    <div className="stack token-sale-admin">
-      <form className="panel stack" onSubmit={submit}>
-        <div className="row">
-          <h3>
-            {tokenTitle} · {money(tokenPrice)} each
-          </h3>
-          <a className="link" href="/tokens">
-            Open shop
-          </a>
-        </div>
-        <label>
-          <input name="active" type="checkbox" defaultChecked={s.active} />{" "}
-          Enable Lucky Dip Token sales
-        </label>
-        <div className="pair">
-          <NumberInput
-            label="First token number"
-            name="start"
-            min={1}
-            max={999999}
-            amount={s.start}
-          />
-          <NumberInput
-            label="Last token number"
-            name="end"
-            min={1}
-            max={999999}
-            amount={s.start + s.count - 1}
-          />
-          <NumberInput
-            label="Tokens per purchase"
-            name="limit"
-            min={1}
-            max={10}
-            amount={s.limit}
-          />
-        </div>
-        <button className="primary self-start" disabled={busy}>
-          Save token settings
-        </button>
-      </form>
-      <section className="panel stack">
-        <h3>
-          {numbers.length - tickets.size} available ·{" "}
-          {data.numberedTokens.filter((t) => t.state === "Reserved").length}{" "}
-          reserved ·{" "}
-          {data.numberedTokens.filter((t) => t.state === "Allocated").length}{" "}
-          sold
-        </h3>
-        <div className="tokens">
-          {numbers.map((n) => (
-            <span
-              key={n}
-              className={tickets.get(n)?.state || "Available"}
-              title={[rowStatus(n), tickets.get(n)?.order]
-                .filter(Boolean)
-                .join(" · ")}
-            >
-              {n}
-            </span>
-          ))}
-        </div>
-        <div className="row flex-wrap">
-          <b>
-            Collected after refunds ·{" "}
-            {money(verified.reduce((sum, o) => sum + tokenSubtotal(o), 0))}
-          </b>
-          <button
-            className="secondary"
-            onClick={() =>
-              csv(tokenTitle, [
-                ["Number", "State", "Order", "Price INR"],
-                ...numbers.map((n) => [
-                  n,
-                  rowStatus(n),
-                  tickets.get(n)?.order || "",
-                  tokenPrice / 100,
-                ]),
-              ])
-            }
-          >
-            Export {tokenTitle}
-          </button>
-        </div>
-      </section>
-      <section className="panel stack">
-        <h3>Lucky Dip Token orders</h3>
-        {sales.length === 0 && (
-          <p className="muted">No Lucky Dip Token orders yet.</p>
-        )}
-        {sales.map((o) => (
-          <div className="record" key={o.id}>
-            <b>{receiptNumber(o)}</b>
-            <span>
-              {o.name} · #{o.tokens.join(", #")}
-            </span>
-            <span>
-              {money(tokenSubtotal(o))} · {o.payment}
-            </span>
-          </div>
-        ))}
-      </section>
-    </div>
-  );
-}
 export default function Settings({ page, data, refresh }: PanelProps) {
   const { busy, run, fail, error } = useTask();
   const [edit, setEdit] = useState<Item>();
@@ -517,17 +300,6 @@ export default function Settings({ page, data, refresh }: PanelProps) {
     });
   }
   const addon = page === "Add-ons";
-  const c = data.campaign;
-  const tickets = new Map(data.tokens.map((t) => [t.number, t]));
-  const numbers = tokenNumbers(c);
-  const participants = data.orders.filter(
-    (o) =>
-      !hasPaidTokens(o) &&
-      o.campaign === c.id &&
-      o.tokens.length &&
-      !o.tokensExpired &&
-      o.payment === "Paid",
-  );
   const match = (value: string) =>
     value.toLowerCase().includes(q.trim().toLowerCase());
   const payer = (id?: string) =>
@@ -564,10 +336,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
           {success}
         </div>
       )}
-      {page === tokenTitle && (
-        <NumberSales key={revision} data={data} busy={busy} save={save} />
-      )}
-      {!["Website settings", "Lucky Dip", tokenTitle].includes(page) && (
+      {page !== "Website settings" && (
         <div className="toolbar">
           <input
             className="control"
@@ -857,95 +626,6 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             </button>
           </form>
         </Modal>
-      )}
-      {page === "Lucky Dip" && (
-        <>
-          {(!c.winner || c.published) && (
-            <CampaignForm key={c.id + revision} c={c} busy={busy} save={save} />
-          )}
-          <section className="panel stack">
-            <h3>
-              {numbers.length - tickets.size} available ·{" "}
-              {data.tokens.filter((t) => t.state === "Reserved").length}{" "}
-              reserved ·{" "}
-              {data.tokens.filter((t) => t.state === "Allocated").length}{" "}
-              allocated
-            </h3>
-            <div className="tokens">
-              {numbers.map((n) => (
-                <span
-                  key={n}
-                  className={tickets.get(n)?.state || "Available"}
-                  title={
-                    tickets.get(n)?.order ||
-                    tickets.get(n)?.state ||
-                    "Available"
-                  }
-                >
-                  {n}
-                </span>
-              ))}
-            </div>
-            <div className="toolbar">
-              {!c.winner ? (
-                <button
-                  disabled={busy}
-                  className="primary"
-                  onClick={() => {
-                    if (confirm("Close entries and draw one winner?"))
-                      save("draw", {});
-                  }}
-                >
-                  Draw winner
-                </button>
-              ) : (
-                <b>
-                  Winner #{c.winner} ·{" "}
-                  {c.published ? "Published" : "Unpublished"}
-                </b>
-              )}
-              {!!c.winner && !c.published && (
-                <button
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => save("publish", {})}
-                >
-                  Publish result
-                </button>
-              )}
-              <button
-                className="secondary"
-                onClick={() =>
-                  csv("tokens", [
-                    ["Number", "Status", "Order", "Winner"],
-                    ...numbers.map((n) => [
-                      n,
-                      tickets.get(n)?.state || "Available",
-                      tickets.get(n)?.order || "",
-                      c.winner === n,
-                    ]),
-                  ])
-                }
-              >
-                Export tokens
-              </button>
-            </div>
-            <h3>Participants</h3>
-            {participants.map((o) => (
-              <div key={o.id} className="record">
-                {receiptNumber(o)} · {o.name} · {o.mobile} · #
-                {o.tokens.join(", #")}
-              </div>
-            ))}
-            <h3>Draw history</h3>
-            {data.winners.map((w) => (
-              <div className="record" key={w.id}>
-                {when(w.created)} · #{w.winner} · {w.prize} ·{" "}
-                {w.published ? "Published" : "Unpublished"}
-              </div>
-            ))}
-          </section>
-        </>
       )}
     </div>
   );

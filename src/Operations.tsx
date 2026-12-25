@@ -2,18 +2,12 @@ import { useState, useRef, useEffect } from "react";
 import { Printer, ScanLine, Volume2, VolumeX } from "lucide-react";
 import { Cart, Receipt, payRazorpay } from "./checkout";
 import { Counter, PaymentStatus } from "./Counter";
-import { TokenShop } from "./Tokens";
 import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
 import {
   methods,
   receiptNumber,
   normalizeReference,
-  hasPaidTokens,
-  tokenTitle,
-  tokenLabel,
-  lineLabel,
-  foodSubtotal,
   itemLabel,
   money,
   stages,
@@ -32,13 +26,11 @@ export function exportOrders(rows: Order[]) {
       "Date (IST)",
       "Name",
       "Mobile",
-      "Order type",
       "Items",
       "Total INR",
       "Method",
       "Payment",
       "Status",
-      "Token numbers",
       "Reference",
     ],
     ...rows.map((o) => [
@@ -47,17 +39,11 @@ export function exportOrders(rows: Order[]) {
       new Date(o.created).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
       o.name,
       o.mobile,
-      o.kind === "mixed"
-        ? "Food + " + tokenTitle
-        : o.kind === "tokens"
-          ? tokenTitle
-          : "Food",
-      o.lines.map((l) => l.qty + " x " + lineLabel(l)).join(", "),
+      o.lines.map((l) => l.qty + " x " + l.name).join(", "),
       o.total / 100,
       o.method,
       o.payment,
       o.stage,
-      o.tokens.join(" "),
       o.reference,
     ]),
   ]);
@@ -84,7 +70,6 @@ export default function Operations({ data, page, refresh }: PanelProps) {
     "Active" | "Pending" | "Kitchen" | "Ready" | "Done" | "All"
   >("Active");
   const [cart, count] = useState<Basket>({});
-  const selection = useState<number[]>([]);
   const [modal, open] = useState("");
   const [selected, pick] = useState("");
   const [code, enter] = useState("");
@@ -147,9 +132,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           " " +
           (o.name || "") +
           " " +
-          (o.reference || "") +
-          " " +
-          (hasPaidTokens(o) ? o.tokens.join(" ") : "")
+          (o.reference || "")
         )
           .toLowerCase()
           .includes(query)) &&
@@ -296,13 +279,8 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           orders={walkIns}
           cart={cart}
           change={changeQty}
-          tokens={selection[0].length}
           review={() => open("cart")}
-          chooseTokens={() => open("tokens")}
-          clear={() => {
-            count({});
-            selection[1]([]);
-          }}
+          clear={() => count({})}
         />
       )}
       {payments && (
@@ -432,19 +410,11 @@ export default function Operations({ data, page, refresh }: PanelProps) {
                     .join(" · ")}
               {o.walkIn && !kitchen && o.name !== "Walk-in" && " · Walk-in"}
             </p>
-            {o.kind !== "tokens" && (
-              <b>Pickup · {o.pickup || "As soon as ready"}</b>
-            )}
-            {hasPaidTokens(o) && (
-              <b>
-                {tokenLabel(o.tokens.length)} ·{" "}
-                {o.tokens.map((n) => "#" + n).join(", ")}
-              </b>
-            )}
+            <b>Pickup · {o.pickup || "As soon as ready"}</b>
             <div>
               {o.lines.map((l) => (
                 <p key={l.id} className="order-line">
-                  {l.qty} × {lineLabel(l)}
+                  {l.qty} × {l.name}
                 </p>
               ))}
             </div>
@@ -551,16 +521,6 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           <Receipt order={selectedOrder} config={data.config} />
         </Modal>
       )}
-      {modal === "tokens" && (
-        <TokenShop
-          walkIn
-          data={counterData}
-          close={close}
-          selection={selection}
-          foodTotal={foodSubtotal(data.items, cart)}
-          review={() => open("tokenCart")}
-        />
-      )}
       {modal === "new" && (
         <Modal title="Walk-in order" close={close}>
           <div className="stack">
@@ -578,9 +538,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
                 </div>
               ))}
             <button
-              disabled={
-                !Object.values(cart).some(Boolean) && !selection[0].length
-              }
+              disabled={!Object.values(cart).some(Boolean)}
               className="primary"
               onClick={() => open("cart")}
             >
@@ -589,17 +547,14 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           </div>
         </Modal>
       )}
-      {(modal === "cart" || modal === "tokenCart") && (
+      {modal === "cart" && (
         <Cart
           walkIn
           data={counterData}
-          selection={selection}
           refresh={refresh}
           cart={cart}
           change={changeQty}
-          close={() =>
-            open(modal === "tokenCart" ? "tokens" : offline ? "" : "new")
-          }
+          close={() => open(offline ? "" : "new")}
           complete={(r) => {
             count({});
             pick(r.id);

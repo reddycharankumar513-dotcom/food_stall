@@ -7,14 +7,6 @@
         { "fieldPath": "stage", "order": "ASCENDING" },
         { "fieldPath": "created", "order": "ASCENDING" }
       ]
-    },
-    {
-      "collectionGroup": "lucky_dip_tokens",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "campaign", "order": "ASCENDING" },
-        { "fieldPath": "number", "order": "ASCENDING" }
-      ]
     }
   ],
   "fieldOverrides": [

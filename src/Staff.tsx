@@ -2,7 +2,7 @@ import { useEffect, useState, lazy, Suspense, type FormEvent } from "react";
 import { ArrowLeft, ChefHat, LogOut, PanelLeft, RefreshCw } from "lucide-react";
 import { api, authClient, connected, useLive, useTask } from "./client";
 import { Brand, Field, Notice } from "./ui";
-import { tokenTitle, type Board } from "./model";
+import type { Board } from "./model";
 import "./staff.css";
 const Operations = lazy(() => import("./Operations"));
 const Shares = lazy(() => import("./Shares"));
@@ -19,7 +19,6 @@ const pages = [
   "Offline orders",
   "Food items",
   "Add-ons",
-  tokenTitle,
   "Inventory",
   "Payments",
   "Revenue",
@@ -229,9 +228,7 @@ function Dashboard({
   const kitchenOnly = data.me.role === "kitchen";
   const allowed =
     data.me.role === "admin"
-      ? data.campaign?.active || data.tokens?.length || data.winners?.length
-        ? [...pages, "Lucky Dip"]
-        : pages
+      ? pages
       : ["Live orders", "Offline orders", "Payments"];
   const page =
     kitchen || kitchenOnly

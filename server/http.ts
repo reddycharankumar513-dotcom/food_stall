@@ -109,7 +109,7 @@ async function handle(
   )
     await throttle(db, req, action, now);
   if (
-    ["catalog", "board", "reserve", "counterReserve", "track", "draw"].includes(
+    ["catalog", "board", "reserve", "counterReserve", "track"].includes(
       action,
     )
   )

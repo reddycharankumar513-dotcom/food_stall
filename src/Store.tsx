@@ -9,10 +9,6 @@ import {
   UtensilsCrossed,
   ShoppingBag,
   ReceiptText,
-  Ticket,
-  Expand,
-  ZoomIn,
-  ZoomOut,
   LayoutGrid,
   Layers,
   CookingPot,
@@ -28,8 +24,6 @@ import {
   foodSubtotal,
   curryLabel,
   itemLabel,
-  tokenTitle,
-  tokenPrice,
   unit,
   type Item,
   type Catalog,
@@ -38,7 +32,6 @@ import {
 import { api, useLive, useSaved } from "./client";
 import { Brand, Modal, Qty, Switch, Notice, StallName } from "./ui";
 import { Cart, Track, type Recent } from "./checkout";
-import { TokenShop } from "./Tokens";
 
 const icons: Record<string, typeof LayoutGrid> = {
   "All Items": LayoutGrid,
@@ -47,31 +40,6 @@ const icons: Record<string, typeof LayoutGrid> = {
   Sides: Soup,
   Saved: Heart,
 };
-function TicketPoster() {
-  return (
-    <img
-      className="ticket-poster"
-      src="/colours-lucky-dip.png?v=gold-2027"
-      width={1672}
-      height={941}
-      alt="Aditya University Colours 2027, 7–9 January. Gold Ticket ₹50. Prizes shown are a Royal Enfield motorcycle, an electric scooter and an electric bicycle."
-    />
-  );
-}
-function TicketViewer({ close }: { close: () => void }) {
-  const [zoomed, setZoomed] = useState(false);
-  return (
-    <Modal wide title="Gold Ticket poster" close={close}>
-      <div className="ticket-viewer" data-zoomed={zoomed}>
-        <TicketPoster />
-      </div>
-      <button className="link mt-2" onClick={() => setZoomed(!zoomed)}>
-        {zoomed ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
-        {zoomed ? "Fit to screen" : "Zoom in"}
-      </button>
-    </Modal>
-  );
-}
 export function FoodLabel({ item }: { item: Item }) {
   return (
     <span
@@ -185,12 +153,10 @@ function groupDishes(items: Item[]) {
   return [...groups.values()];
 }
 export default function Store() {
-  const tokenPage = /^\/tokens\/?$/.test(location.pathname);
   const { data, error, refresh } = useLive<Catalog>("store", () =>
     api("catalog"),
   );
   const [cart, setCart] = useSaved<Basket>("lp.cart", {});
-  const selection = useSaved<number[]>("lp.tokens", []);
   const [saved, setSaved] = useSaved<string[]>("lp.saved", []);
   const [history, setHistory] = useSaved<Recent[]>(
     import.meta.env.VITE_STALL_NAMESPACE + ".receipts",
@@ -238,17 +204,10 @@ export default function Store() {
           (category === "Saved" && saved.includes(item.id))),
     );
   const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);
-  const tokenCount = selection[0].length;
   const foodTotal = foodSubtotal(data.items, cart);
-  const total = foodTotal + tokenPrice * tokenCount;
-  const cartCount = count + tokenCount;
   const change = (id: string, n: number) =>
     setCart((prev) => ({ ...prev, [id]: n }));
   function menu() {
-    if (tokenPage) {
-      location.assign("/");
-      return;
-    }
     document.getElementById("menu")?.scrollIntoView({
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
@@ -276,19 +235,9 @@ export default function Store() {
         <div className="wrap flex items-center justify-between">
           <Brand logo={s.logo} />
           <nav>
-            <button className={tokenPage ? "" : "current"} onClick={menu}>
+            <button className="current" onClick={menu}>
               <UtensilsCrossed />
               Menu
-            </button>
-            <button
-              className={tokenPage ? "current" : ""}
-              onClick={() => {
-                if (!tokenPage) location.assign("/tokens");
-                else document.querySelector(".token-heading")?.scrollIntoView();
-              }}
-            >
-              <Ticket />
-              {tokenTitle}
             </button>
             <button onClick={() => track()}>
               <ReceiptText />
@@ -301,46 +250,15 @@ export default function Store() {
           </nav>
           <button className="primary cart-toggle" onClick={() => open("cart")}>
             <ShoppingBag size={19} />
-            Cart <span key={cartCount}>{cartCount}</span>
+            Cart <span key={count}>{count}</span>
           </button>
         </div>
       </header>
       <main className="wrap">
         <Notice error={error} />
         {s.announcement && <div className="announcement">{s.announcement}</div>}
-        {tokenPage ? (
-          <TokenShop
-            data={data}
-            selection={selection}
-            foodTotal={foodTotal}
-            review={() => open("cart")}
-          />
-        ) : (
-          <>
-            <Hero config={s} go={menu} />
-            <button
-              className="ticket-preview"
-              onClick={() => open("ticket")}
-              aria-label="View Colours 2027 Gold Ticket poster"
-              aria-haspopup="dialog"
-            >
-              <TicketPoster />
-              <span className="ticket-caption">
-                <span>Aditya University · Colours 2027</span>
-                <strong>Gold Ticket</strong>
-                <span>7–9 January 2027</span>
-              </span>
-              <span className="secondary">
-                <Expand size={16} /> View poster
-              </span>
-            </button>
-            {data.campaign.published && (
-              <p className="announcement">
-                Lucky Dip winner · #{data.campaign.winner} ·{" "}
-                {data.campaign.prize}
-              </p>
-            )}
-            <section id="menu">
+        <Hero config={s} go={menu} />
+        <section id="menu">
               <div className="menu-head">
                 <h2>
                   Our Menu
@@ -504,8 +422,6 @@ export default function Store() {
                 </div>
               )}
             </section>
-          </>
-        )}
       </main>
       <footer className="wrap">
         <Brand logo={s.logo} />
@@ -515,18 +431,16 @@ export default function Store() {
         </div>
         {data.demo && <small>Local demo</small>}
       </footer>
-      {!tokenPage && cartCount > 0 && (
+      {count > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
           <ShoppingBag size={18} />
-          {cartCount} {cartCount === 1 ? "item" : "items"} · {money(total)}
+          {count} {count === 1 ? "item" : "items"} · {money(foodTotal)}
           <span>View cart →</span>
         </button>
       )}
-      {modal === "ticket" && <TicketViewer close={close} />}
       {modal === "cart" && (
         <Cart
           data={data}
-          selection={selection}
           refresh={refresh}
           cart={cart}
           change={change}

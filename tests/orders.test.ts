@@ -18,7 +18,7 @@ import {
   matches,
   razorpayTransport,
 } from "../server/razorpay.js";
-import { emptyCampaign, tokenNumbers, type Staff } from "../src/model.js";
+import { type Staff } from "../src/model.js";
 const admin: Staff = {
   email: "staff@example.test",
   role: "admin",
@@ -28,10 +28,8 @@ const admin: Staff = {
 const cashier: Staff = { ...admin, role: "cashier" };
 const chef: Staff = { ...admin, role: "kitchen" };
 const now = Date.UTC(2026, 0, 1);
-const basket = (tokens: number[] = []) => ({
+const basket = () => ({
   key: randomUUID(),
-  campaign: "first",
-  tokens,
   total: 6900,
   items: [{ id: "bun-veg", qty: 1 }],
 });
@@ -55,18 +53,8 @@ const onlineCheckout = (key: string) => ({
 const setup = async () => {
   const db = memory();
   await seedDemo(db);
-  // Exercise legacy free-promotion receipts independently of numbered sales.
-  await db.tx(async (t) =>
-    t.put("lucky_dip_campaigns/current", { ...emptyCampaign, active: true }),
-  );
   return db;
 };
-const purchase = (tokens: number[]) => ({
-  kind: "tokens",
-  key: randomUUID(),
-  tokens,
-  total: tokens.length * 5000,
-});
 test("all dishes offer independent prices, stock, and veg-only choices", async () => {
   const db = memory();
   await seedDemo(db);
@@ -124,7 +112,7 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
   assert.equal(updated.items[1].stock, 47);
   assert.equal(updated.items[1].price, 7900);
 });
-test("previous demo menu is hidden once, preserving the extra, receipts and settings", async () => {
+test("previous demo menu is hidden once, preserving the extra and receipts", async () => {
   const db = memory();
   await seedDemo(db);
   const sample = (await catalog(db)).items[0];
@@ -132,12 +120,6 @@ test("previous demo menu is hidden once, preserving the extra, receipts and sett
     t.remove("settings/menu_version");
     t.put("menu_items/item1", { ...sample, id: "item1", name: "Old menu" });
     t.put("receipts/sample", { order: "LP-0001" });
-    t.put("settings/token_sales", {
-      active: true,
-      start: 1303,
-      count: 98,
-      limit: 7,
-    });
     t.put("addons/item9", {
       ...sample,
       id: "item9",
@@ -150,317 +132,10 @@ test("previous demo menu is hidden once, preserving the extra, receipts and sett
   const data = await catalog(db);
   assert.equal(data.items.filter((i) => !i.addon).length, 10);
   assert.equal(data.items.find((i) => i.addon)?.price, 2500);
-  assert.equal(data.tokenSales.limit, 7);
   assert.deepEqual(await db.get("receipts/sample"), { order: "LP-0001" });
   assert.equal(
     (await catalog(db, true)).items.find((i) => i.id === "item1")?.enabled,
     false,
-  );
-});
-test("standalone tokens cost ₹50 each and exclude food and promotions", async () => {
-  const db = memory();
-  await seedDemo(db);
-  const data = await catalog(db);
-  assert(!data.campaign.active);
-  assert.deepEqual(
-    tokenNumbers(data.tokenSales),
-    Array.from({ length: 98 }, (_, i) => 1303 + i),
-  );
-  for (const invalid of [
-    purchase([]),
-    purchase([1302]),
-    purchase([1401]),
-    purchase([1303, 1303]),
-    { ...purchase([1303]), total: 0 },
-    { ...purchase([1303]), items: [{ id: "bun-veg", qty: 1 }] },
-    { ...purchase([1303]), campaign: "first" },
-    basket([1303]),
-  ]) {
-    await assert.rejects(reserve(db, invalid, now));
-  }
-  const h = await reserve(db, purchase([1303, 1400]), now, cashier);
-  assert.equal(h.total, 10000);
-  assert.equal(h.lines[0].name, "Lucky Dip Tokens");
-  assert.equal(h.lines[0].price, 5000);
-  assert.equal((await catalog(db)).items[0].stock, 48);
-  const o = await place(db, checkout(h.id), now, cashier);
-  assert.equal(summary([o], []).tokenSales, 0);
-  assert.equal(o.kind, "tokens");
-  const paid = await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
-  const s = summary([paid], []);
-  assert.equal(s.food, 0);
-  assert.equal(s.extras, 0);
-  assert.equal(s.tokenSales, 10000);
-  assert.equal(s.verified, 10000);
-  assert.equal(s.tokensSold, 2);
-  assert.equal(s.participation, 0);
-  assert.equal(paid.stage, "Ready for pickup");
-  assert.deepEqual((await board(db, chef)).orders, []);
-  assert.deepEqual((await catalog(db)).tokens, []);
-  assert.equal(
-    (await catalog(db)).numberedTokens.filter((t) => t.state === "Allocated")
-      .length,
-    2,
-  );
-  await assert.rejects(
-    manage(db, admin, "draw", {}, now, async () => ""),
-    /No allocated/,
-  );
-  await assert.rejects(reserve(db, purchase([1400]), now), /unavailable/);
-  await assert.rejects(
-    manage(
-      db,
-      admin,
-      "tokenSales",
-      { ...data.tokenSales, start: 1304 },
-      now,
-      async () => "",
-    ),
-    /reserved and sold/,
-  );
-  await assert.rejects(
-    updateOrder(
-      db,
-      { id: o.id, op: "collect", code: paid.collection },
-      now,
-      chef,
-    ),
-  );
-  const collected = await updateOrder(
-    db,
-    { id: o.id, op: "collect", code: paid.collection },
-    now,
-    admin,
-  );
-  assert.equal(collected.stage, "Completed");
-  await assert.rejects(
-    updateOrder(
-      db,
-      { id: o.id, op: "collect", code: paid.collection },
-      now,
-      admin,
-    ),
-  );
-});
-const mixed = () => ({
-  ...purchase([1303, 1400]),
-  kind: "mixed",
-  items: [
-    { id: "bun-veg", qty: 1 },
-    { id: "item9", qty: 1 },
-  ],
-  total: 18900,
-});
-test("one checkout and payment cover food, extras and numbered tokens", async () => {
-  const db = await setup();
-  const request = mixed();
-  const h = await reserve(db, request, now, cashier);
-  assert.deepEqual(await reserve(db, request, now, cashier), h);
-  assert.equal(h.lines.length, 3);
-  assert.equal(h.total, 18900);
-  await assert.rejects(reserve(db, purchase([1400]), now), /unavailable/);
-  const form = {
-    ...checkout(h.id),
-    method: "upi",
-    reference: "PAYMIXED123",
-    pickup: "16:30",
-    instructions: "Mild",
-  };
-  const o = await place(db, form, now, cashier);
-  assert.equal((await place(db, form, now, cashier)).id, o.id);
-  assert.equal(o.kind, "mixed");
-  assert.equal(o.total, 18900);
-  assert.deepEqual(o.tokens, [1303, 1400]);
-  assert.equal((await db.list("orders")).length, 1);
-  assert.equal((await db.list("receipts")).length, 1);
-  assert.deepEqual(
-    (await db.list<{ amount: number }>("payments")).map((p) => p.amount),
-    [18900],
-  );
-  assert.deepEqual((await board(db, chef)).orders, []);
-  await expire(db, now + 3600000);
-  await assert.rejects(
-    reserve(db, purchase([1303]), now + 3600000),
-    /unavailable/,
-  );
-  const paid = await updateOrder(
-    db,
-    { id: o.id, op: "approve" },
-    now + 3600000,
-    admin,
-  );
-  assert.equal(paid.stage, "Confirmed");
-  const kitchen = (await board(db, chef)).orders;
-  assert.equal(kitchen.length, 1);
-  assert.equal(kitchen[0].pickup, "16:30");
-  assert.equal(kitchen[0].instructions, "Mild");
-  assert.deepEqual(
-    kitchen[0].lines.map((l) => l.id),
-    ["bun-veg", "item9"],
-  );
-  assert(!Object.hasOwn(kitchen[0], "tokens"));
-  const totals = summary([paid], []);
-  assert.equal(totals.verified, 18900);
-  assert.equal(totals.income.upi, 18900);
-  assert.equal(totals.food, 6900);
-  assert.equal(totals.extras, 2000);
-  assert.equal(totals.tokenSales, 10000);
-  assert.equal(totals.tokensSold, 2);
-  assert.equal(totals.participation, 0);
-  assert.equal((await catalog(db)).tokens.length, 0);
-  assert.equal(
-    (await catalog(db)).numberedTokens.filter((n) => n.state === "Allocated")
-      .length,
-    2,
-  );
-  for (const op of ["start", "ready", "collect"]) {
-    await updateOrder(
-      db,
-      { id: paid.orderId, op, code: paid.collection },
-      now + 3600010,
-      chef,
-    );
-  }
-  await assert.rejects(
-    reserve(db, purchase([1400]), now + 3600020),
-    /unavailable/,
-  );
-});
-test("mixed reservations validate the full price and roll back both stock and numbers", async () => {
-  const db = await setup();
-  async function verifyRestored() {
-    const data = await catalog(db);
-    assert.equal(data.items[0].stock, 48);
-    assert.equal(data.items.find((i) => i.id === "item9")!.stock, 40);
-    assert.deepEqual(data.numberedTokens, []);
-  }
-  for (const override of [
-    { total: 8900 },
-    { total: 10000 },
-    { campaign: "first" },
-    { tokens: [] },
-    { tokens: [1303, 1303] },
-    { tokens: [1303, 1401] },
-    { items: [] },
-    { items: [{ id: "item9", qty: 1 }], total: 12000 },
-  ]) {
-    await assert.rejects(reserve(db, { ...mixed(), ...override }, now));
-    await verifyRestored();
-  }
-  const reserved = await reserve(db, purchase([1400]), now);
-  await assert.rejects(reserve(db, mixed(), now), /unavailable/);
-  await release(db, reserved.id, now, true);
-  await verifyRestored();
-  for (const action of ["back", "expiry", "cancel", "refund"]) {
-    const hold = await reserve(db, mixed(), now, cashier);
-    if (action === "back") await release(db, hold.id, now, true);
-    else {
-      const order = await place(db, checkout(hold.id), now, cashier);
-      const id = order.id;
-      if (action === "expiry") await expire(db, now + 1800001);
-      if (action === "cancel")
-        await updateOrder(db, { id, op: action }, now, admin);
-      if (action === "refund") {
-        await updateOrder(db, { id, op: "approve" }, now, admin);
-        const refund = await updateOrder(
-          db,
-          { id, op: action },
-          now + 1,
-          admin,
-        );
-        assert.equal(summary([refund], []).net, 0);
-      }
-    }
-    await verifyRestored();
-  }
-});
-test("numbered token holds expire, while submitted transfers remain reserved until reviewed", async () => {
-  const db = memory();
-  await seedDemo(db);
-  const t = await reserve(db, purchase([1303]), now, cashier);
-  assert.equal(t.lines[0].name, "Lucky Dip Token");
-  await assert.rejects(reserve(db, purchase([1303]), now), /unavailable/);
-  await expire(db, now + 600001);
-  await assert.rejects(place(db, checkout(t.id), now + 600001, cashier));
-  const cash = await reserve(db, purchase([1303]), now + 600001, cashier);
-  await place(db, checkout(cash.id), now + 600001, cashier);
-  await expire(db, now + 2500000);
-  const fresh = await reserve(db, purchase([1303]), now + 2500000, cashier);
-  const o = await place(
-    db,
-    { ...checkout(fresh.id), method: "upi", reference: "UTR123456" },
-    now + 2500000,
-    cashier,
-  );
-  await expire(db, now + 5000000);
-  await assert.rejects(
-    reserve(db, purchase([1303]), now + 5000000),
-    /unavailable/,
-  );
-  const paid = await updateOrder(
-    db,
-    { id: o.id, op: "approve" },
-    now + 5000000,
-    admin,
-  );
-  assert.equal(paid.tokensExpired, false);
-  const refunded = await updateOrder(
-    db,
-    { id: o.id, op: "refund" },
-    now + 5000001,
-    admin,
-  );
-  assert.equal(summary([refunded], []).net, 0);
-  assert.deepEqual((await catalog(db)).numberedTokens, []);
-  const afterRefund = await reserve(db, purchase([1303]), now + 5000002, cashier);
-  const rejected = await place(
-    db,
-    { ...checkout(afterRefund.id), method: "upi", reference: "UTR998877" },
-    now + 5000002,
-    cashier,
-  );
-  await updateOrder(
-    db,
-    { id: rejected.id, op: "reject" },
-    now + 5000003,
-    admin,
-  );
-  assert.deepEqual((await catalog(db)).numberedTokens, []);
-});
-test("Lucky Dip includes 1303 through 1400 and protects both held boundaries", async () => {
-  const db = await setup();
-  const { campaign } = await catalog(db);
-  assert.deepEqual(
-    tokenNumbers(campaign),
-    Array.from({ length: 98 }, (_, i) => 1303 + i),
-  );
-  for (const n of [1, 1302, 1401])
-    await assert.rejects(reserve(db, basket([n]), now), /unavailable/);
-  const held = await reserve(db, basket([1303, 1400]), now);
-  assert.deepEqual(held.tokens, [1303, 1400]);
-  for (const start of [1302, 1304])
-    await assert.rejects(
-      manage(
-        db,
-        admin,
-        "campaign",
-        { ...campaign, start, reset: false },
-        now,
-        async () => "",
-      ),
-      /held or allocated/,
-    );
-  await manage(
-    db,
-    admin,
-    "campaign",
-    { ...campaign, reset: false },
-    now,
-    async () => "",
-  );
-  assert.deepEqual(
-    (await catalog(db, true)).tokens.map((t) => t.number),
-    [1303, 1400],
   );
 });
 test("previously saved drinks are excluded from ordering and staff menus", async () => {
@@ -485,7 +160,7 @@ test("previously saved drinks are excluded from ordering and staff menus", async
     /no longer available/,
   );
 });
-test("offline cash checkout has no token requirement and retries are idempotent", async () => {
+test("offline cash checkout retries are idempotent", async () => {
   const db = await setup();
   const b = basket();
   const h = await reserve(db, b, now, cashier);
@@ -498,7 +173,6 @@ test("offline cash checkout has no token requirement and retries are idempotent"
   assert.equal(a.orderId, undefined);
   assert.equal(a.collection, "");
   assert.equal(z.id, a.id);
-  assert.deepEqual(a.tokens, []);
   assert.equal(a.payment, "Pending");
   assert.equal((await catalog(db)).items[0].stock, 47);
   assert.equal(summary([a], []).verified, 0);
@@ -562,16 +236,17 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
 });
 test("atomic reservations reject competing claims and expired holds return stock", async () => {
   const db = await setup();
+  const bun = (await catalog(db)).items[0];
+  await db.tx(async (tx) => tx.put("menu_items/" + bun.id, { ...bun, stock: 1 }));
   const results = await Promise.allSettled(
-    Array.from({ length: 8 }, () => reserve(db, basket([1304]), now)),
+    Array.from({ length: 8 }, () => reserve(db, basket(), now)),
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal((await catalog(db)).items[0].stock, 47);
+  assert.equal((await catalog(db)).items[0].stock, 0);
   await expire(db, now + 600001);
   const data = await catalog(db);
-  assert.equal(data.items[0].stock, 48);
-  assert.equal(data.tokens.length, 0);
-  await reserve(db, basket([1304]), now + 600002);
+  assert.equal(data.items[0].stock, 1);
+  await reserve(db, basket(), now + 600002);
 });
 test("only four orders of twelve can take forty-eight items", async () => {
   const db = await setup();
@@ -587,16 +262,13 @@ test("only four orders of twelve can take forty-eight items", async () => {
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 4);
   assert.equal((await catalog(db)).items[0].stock, 0);
 });
-test("reject duplicate items, forged prices, promotions and invalid quantities", async () => {
+test("reject duplicate items, forged prices, and invalid quantities", async () => {
   const db = await setup();
   const b = basket();
   for (const x of [
     { total: 1 },
     { items: [...b.items, ...b.items] },
     { items: [{ id: "bun-veg", qty: -1 }] },
-    { tokens: [1304, 1304] },
-    { tokens: [1303, 1304, 1305] },
-    { tokens: [51] },
     { items: [{ id: "item9", qty: 1 }], total: 2000 },
   ]) {
     await assert.rejects(() => reserve(db, { ...b, ...x }, now));
@@ -605,7 +277,7 @@ test("reject duplicate items, forged prices, promotions and invalid quantities",
 });
 test("proof stays under review, reference cannot be reused, kitchen cannot approve or obtain private details", async () => {
   const db = await setup();
-  const h = await reserve(db, basket([1305, 1306]), now, cashier);
+  const h = await reserve(db, basket(), now, cashier);
   const form = {
     ...checkout(h.id),
     method: "upi",
@@ -626,16 +298,10 @@ test("proof stays under review, reference cannot be reused, kitchen cannot appro
   );
   const paid = await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
   assert.equal(paid.payment, "Paid");
-  assert.equal(
-    (await catalog(db)).tokens.filter((t) => t.state === "Allocated").length,
-    2,
-  );
-  await assert.rejects(() => reserve(db, basket([1305]), now));
   const kitchen = await board(db, chef);
   for (const k of [
     "mobile",
     "name",
-    "tokens",
     "payment",
     "reference",
     "collection",
@@ -659,38 +325,28 @@ test("QR pickup needs the right code and accepts only once", async () => {
   const results = await Promise.allSettled([complete(), complete()]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
 });
-test("cash expiry and explicit release restore inventory once; late UPI cannot steal tokens", async () => {
+test("cash expiry and explicit release restore inventory once", async () => {
   const db = await setup();
-  const a = await reserve(db, basket([1303]), now, cashier);
-  const b = await reserve(db, basket([1304]), now, cashier);
+  const a = await reserve(db, basket(), now, cashier);
+  const b = await reserve(db, basket(), now, cashier);
   await place(db, checkout(a.id), now, cashier);
-  const upi = await place(
+  await place(
     db,
     { ...checkout(b.id), method: "upi", reference: "TESTREF2" },
     now,
     cashier,
   );
   await release(db, b.id, now, true);
-  assert.equal((await catalog(db)).tokens.length, 2);
   await expire(db, now + 1800001);
   await expire(db, now + 1800001);
   assert.equal((await catalog(db)).items[0].stock, 47);
-  await reserve(db, basket([1304]), now + 1800002);
-  const paid = await updateOrder(
-    db,
-    { id: upi.id, op: "approve" },
-    now + 1800003,
-    admin,
-  );
-  assert.equal(paid.tokensExpired, true);
-  assert.equal((await catalog(db)).tokens[0].state, "Reserved");
 });
 test("verified income, paid add-ons, refunds and costs use independent dates", async () => {
   const db = await setup();
   const h = await reserve(
     db,
     {
-      ...basket([1304]),
+      ...basket(),
       items: [
         { id: "bun-veg", qty: 1 },
         { id: "item9", qty: 2 },
@@ -717,19 +373,6 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
   await assert.rejects(() =>
     updateOrder(db, { id: o.id, op: "refund" }, tomorrow, admin),
   );
-});
-test("winner must be eligible, cannot be redrawn, hidden until publication", async () => {
-  const db = await setup();
-  const h = await reserve(db, basket([1400]), now, cashier);
-  const o = await place(db, checkout(h.id), now, cashier);
-  const doAction = (a: string) => manage(db, admin, a, {}, now, async () => "");
-  await assert.rejects(() => doAction("draw"));
-  await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
-  await doAction("draw");
-  assert.equal((await catalog(db)).campaign.winner, 0);
-  await assert.rejects(() => doAction("draw"));
-  await doAction("publish");
-  assert.equal((await catalog(db)).campaign.winner, 1400);
 });
 test("gateway requires matching capture, order, INR, full amount and no refund", async () => {
   const db = await setup(),

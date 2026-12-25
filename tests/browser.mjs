@@ -275,26 +275,10 @@ try {
   await click(store, "Stall Info");
   await checkStall(store.getByRole("dialog", { name: "Stall Info" }));
   await click(store, "Close");
-  const previewTicket = store.getByRole("button", {
-    name: "View Colours 2027 Gold Ticket poster",
-  });
-  const poster = previewTicket.locator("img");
-  await poster.evaluate((img) => img.decode());
-  const photo = await poster.boundingBox();
-  assert(Math.abs(photo.height - (photo.width * 941) / 1672) < 1);
-  const banner = await previewTicket.boundingBox();
-  const firstDish = await store.locator(".card").first().boundingBox();
-  assert(banner.y + banner.height <= firstDish.y);
-  await previewTicket.click();
-  await store.getByRole("dialog", { name: "Gold Ticket poster" }).waitFor();
-  const viewer = store.locator(".ticket-viewer");
-  const fits = (el) => el.scrollWidth === el.clientWidth;
-  assert(await viewer.evaluate(fits));
-  await click(store, "Zoom in");
-  assert(!(await viewer.evaluate(fits)));
-  await click(store, "Fit to screen");
-  assert(await viewer.evaluate(fits));
-  await click(store, "Close");
+  assert.equal(
+    await store.getByRole("button", { name: /Gold Ticket|Lucky Dip/i }).count(),
+    0,
+  );
   assert.doesNotMatch(
     await store.locator("#menu").innerText(),
     /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|Sides|\d+ available/i,
@@ -430,80 +414,19 @@ try {
   assert.equal(await store.locator(".receipt h3").innerText(), id);
   await click(store, "Close");
   console.log("Online Razorpay checkout, kitchen and collection passed");
-  await click(store, "Add Bun Parotta · Non-Veg Curry");
-  await store.locator(".cart-toggle").click();
-  const cart = store.getByRole("dialog", { name: "Your cart" });
-  const tokenRow = cart.getByRole("group", { name: "Lucky Dip Tokens" });
-  assert.doesNotMatch(
-    await cart.innerText(),
-    /Lucky Dip · Free|Add Lucky Dip/i,
-  );
-  assert.match(await tokenRow.innerText(), /Lucky Dip Tokens · ₹50 each/);
-  assert.match(
-    await tokenRow.locator("xpath=preceding-sibling::*[1]").innerText(),
-    /Extra Parotta/,
-  );
-  assert.ok(
-    await tokenRow.getByLabel("Remove one Lucky Dip Token").isDisabled(),
-  );
-  await click(store, "Add one Lucky Dip Token");
-  await click(store, "Add one Lucky Dip Token");
-  await click(store, "Remove one Lucky Dip Token");
-  assert.equal(await tokenRow.locator(".qty").innerText(), "1");
-  assert.equal(await cart.locator("strong span").innerText(), "₹129");
-  assert.equal(
-    await cart.getByRole("button", { name: /checkout/i }).count(),
-    1,
-  );
-  await click(store, "Checkout");
-  await store.getByText("Lucky Dip Token · #1303", { exact: true }).waitFor();
-  await store
-    .locator("dialog")
-    .getByText("1 × Bun Parotta · Non-Veg Curry")
-    .waitFor();
-  await store
-    .locator("dialog")
-    .getByText("1 × Lucky Dip Token", { exact: true })
-    .waitFor();
-  await store
-    .getByText("Pay with Razorpay · ₹129", { exact: true })
-    .waitFor();
-  await click(store, "Back to cart");
-  await cart.getByText("Bun Parotta · Non-Veg Curry").waitFor();
-  await click(store, "Remove one Lucky Dip Token");
-  await click(store, "Remove one Bun Parotta · Non-Veg Curry");
-  await click(store, "Close");
-  // Place combined food + token offline order via UPI QR in Offline orders.
+  // Place food offline order via UPI QR in Offline orders.
   await click(admin, "Offline orders");
   await click(admin, "Add Bun Parotta · Non-Veg Curry");
-  await click(admin, "Tokens");
-  await admin
-    .getByRole("heading", { name: "Sell Lucky Dip Tokens", exact: true })
-    .waitFor();
-  const numbers = Array.from({ length: 98 }, (_, i) => String(1303 + i));
-  assert.deepEqual(
-    await admin.locator(".tokens button").allTextContents(),
-    numbers,
-  );
-  await click(admin, "1303");
-  await click(admin, "1400");
-  assert.equal(await admin.locator(".token-sum strong").innerText(), "₹100");
-  await click(admin, "Review cart · ₹179");
+  await click(admin, "Review order · ₹79");
   await click(admin, "Checkout");
-  await admin
-    .getByRole("dialog", { name: "Checkout", exact: true })
-    .getByText("₹100", { exact: true })
-    .first()
-    .waitFor();
   assert.deepEqual(
     await admin.locator("dialog .choices button").allTextContents(),
     ["Cash at stall", "UPI QR"],
   );
-  await admin.getByText("Lucky Dip Tokens · #1303, #1400").waitFor();
   await click(admin, "UPI QR");
-  await admin.locator("dialog .qr").getByText(/₹179/).waitFor();
+  await admin.locator("dialog .qr").getByText(/₹79/).waitFor();
   await input(admin, "reference", "DEMO1000001");
-  await click(admin, "Place order · ₹179");
+  await click(admin, "Place order · ₹79");
   await admin
     .locator(".receipt")
     .getByText("Under verification", { exact: true })
@@ -514,7 +437,7 @@ try {
   await admin
     .locator("article")
     .filter({ hasText: ref2 })
-    .getByText(/₹179/)
+    .getByText(/₹79/)
     .waitFor();
   await admin
     .locator("article")
@@ -523,80 +446,12 @@ try {
     .click();
   const id2 = "LP-0002";
   await admin.locator("article").filter({ hasText: id2 }).waitFor();
+  await click(admin, "Close");
   const mixedTicket = kitchen.locator("article").filter({ hasText: id2 });
   await mixedTicket.getByText("1 × Bun Parotta · Non-Veg Curry").waitFor();
-  assert.doesNotMatch(await mixedTicket.innerText(), /Token|1303|1400|₹/);
-  console.log(
-    "Combined food and token offline UPI payment and food-only kitchen ticket passed",
-  );
-  // Customer token-only online checkout via Razorpay (dismissed -> pending reservation).
-  await click(store, "Lucky Dip Tokens");
-  await store
-    .getByRole("heading", { name: "Lucky Dip Tokens", exact: true })
-    .waitFor();
-  await store.locator(".tokens button").first().waitFor();
-  assert.equal(await previewTicket.count(), 0);
-  assert.equal(new URL(store.url()).pathname, "/tokens");
-  await click(store, "1304");
-  for (let i = 1; i < 10; i++) await click(store, "Next available");
-  await click(store, "Review cart · ₹500");
-  await store.evaluate(() => {
-    window.__dismissRazorpay = true;
-  });
-  await click(store, "Checkout");
-  await store.getByText("10 × Lucky Dip Tokens", { exact: true }).waitFor();
-  assert.doesNotMatch(
-    await store.locator("dialog").innerText(),
-    /Bun Parotta · Non-Veg Curry|Kitchen note|Pickup time/,
-  );
-  await store.getByText(/Lucky Dip Tokens · #1304, #1305, .*#1313/).waitFor();
-  await input(store, "name", "Token Customer");
-  await input(store, "mobile", "9000000000");
-  await click(store, "Pay with Razorpay · ₹500");
-  await store
-    .locator(".receipt")
-    .getByText(/Lucky Dip Tokens · Reserved for verification/)
-    .waitFor();
-  await click(store, "Close");
-  await store.locator(".cart-toggle").click();
-  await cart.getByText("Your cart is empty").waitFor();
-  assert.equal(await tokenRow.locator(".qty").innerText(), "0");
-  await click(store, "Add one Lucky Dip Token");
-  await click(store, "Checkout");
-  await store.getByText("Lucky Dip Token · #1314", { exact: true }).waitFor();
-  await click(store, "Back to cart");
-  await click(store, "Remove one Lucky Dip Token");
-  await cart.getByText("Your cart is empty").waitFor();
-  console.log("Token-only checkout, quantity limits and availability passed");
-  // Load the released numbers before the next walk-in, independent of polling.
-  await admin.reload();
+  console.log("Offline UPI payment and kitchen ticket passed");
   await click(admin, "Live orders");
   await admin.getByRole("tablist", { name: "Live order views" }).waitFor();
-  await click(admin, "Offline orders");
-  await click(admin, "Add Bun Parotta · Veg Curry");
-  await click(admin, "Tokens");
-  await click(admin, "1314");
-  await click(admin, "Review cart · ₹119");
-  await click(admin, "Checkout");
-  await admin.getByText("Lucky Dip Token · #1314", { exact: true }).waitFor();
-  await admin.getByText("Place order · ₹119", { exact: true }).waitFor();
-  await click(admin, "Back to cart");
-  await click(admin, "Remove one Lucky Dip Token");
-  await click(admin, "Remove one Bun Parotta · Veg Curry");
-  await click(admin, "Close");
-  await click(admin, "Close");
-  await click(admin, "Lucky Dip Tokens");
-  await admin
-    .getByRole("heading", { name: "Lucky Dip Tokens · ₹50 each" })
-    .waitFor();
-  await admin.locator(".tokens span").first().waitFor();
-  await admin.getByText("Collected after refunds · ₹100").waitFor();
-  assert.deepEqual(
-    await admin.locator(".tokens span").allTextContents(),
-    numbers,
-  );
-  assert.equal(await admin.locator("input[name=start]").inputValue(), "1303");
-  assert.equal(await admin.locator("input[name=end]").inputValue(), "1400");
   await click(admin, "Food items");
   await click(admin, "+ Add item");
   await input(admin, "name", "Demo Special");
@@ -686,7 +541,7 @@ try {
   await click(admin, "Reports");
   await admin
     .locator(".metrics")
-    .getByText("₹245.50", { exact: true })
+    .getByText("₹145.50", { exact: true })
     .waitFor();
   await click(admin, "Website settings");
   await admin.locator(".qr").waitFor();

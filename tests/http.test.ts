@@ -71,7 +71,6 @@ test("Vercel without Firebase serves a closed menu and rejects all live actions"
   const data = await response.json();
   assert.equal(data.demo, false);
   assert.equal(data.config.open, false);
-  assert.equal(data.tokenSales.active, false);
   assert.equal(data.items.length, 10);
   assert.deepEqual(
     data.items.map((i: { price: number }) => i.price),

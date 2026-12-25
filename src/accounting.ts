@@ -1,8 +1,5 @@
 import {
   dateIST,
-  foodLines,
-  hasPaidTokens,
-  tokenSubtotal,
   type Expense,
   type Order,
 } from "./model.js";
@@ -27,16 +24,10 @@ export function summary(
   const income = { cash: 0, upi: 0, online: 0 };
   let food = 0,
     extras = 0;
-  let tokenSales = 0,
-    tokensSold = 0;
   const sold = new Map<string, number>();
   for (const order of paid) {
     income[order.method] += order.total;
-    if (hasPaidTokens(order)) {
-      tokenSales += tokenSubtotal(order);
-      tokensSold += order.tokens.length;
-    }
-    for (const l of foodLines(order)) {
+    for (const l of order.lines) {
       if (l.addon) extras += l.qty * l.price;
       else food += l.qty * l.price;
       sold.set(l.name, (sold.get(l.name) ?? 0) + l.qty);
@@ -54,21 +45,12 @@ export function summary(
     income,
     food,
     extras,
-    tokenSales,
-    tokensSold,
     pending: pending.reduce((n, o) => n + o.total, 0),
     pendingCount: pending.length,
     orders: placed.length,
     completed: placed.filter((o) => o.stage === "Completed").length,
     average: paid.length ? Math.round(verified / paid.length) : 0,
     top: [...sold].sort((a, b) => b[1] - a[1]),
-    participation: paid.filter(
-      (o) =>
-        !hasPaidTokens(o) &&
-        o.tokens.length &&
-        !o.tokensExpired &&
-        o.payment === "Paid",
-    ).length,
   };
 }
 export function series(

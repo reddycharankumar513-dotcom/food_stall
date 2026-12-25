@@ -1,13 +1,7 @@
-import { createHash, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { shareSummary, entryLabels } from "../src/partnerLedger.js";
-import {
-  foodLines,
-  inTokenRange,
-  menuCategory,
-  itemLabel,
-} from "../src/model.js";
+import { menuCategory, itemLabel } from "../src/model.js";
 import type {
-  Campaign,
   Catalog,
   Entry,
   Expense,
@@ -16,17 +10,12 @@ import type {
   Partner,
   PartnerEntry,
   Staff,
-  Token,
 } from "../src/model.js";
 import {
   audit,
-  campaignPath,
   check,
   itemPath,
-  readCampaign,
   readConfig,
-  readTokenSales,
-  salesPath,
   setItem,
   signal,
 } from "./orders.js";
@@ -45,25 +34,12 @@ function photo(t: Tx, value: string) {
 
 export async function catalog(store: Db, staff = false): Promise<Catalog> {
   const db = store.catalogRead ? await store.catalogRead() : store;
-  const [config, c, food, addons, cats, tokenSales, numbered] =
-    await Promise.all([
-      readConfig(db),
-      readCampaign(db),
-      db.list<Item>("menu_items"),
-      db.list<Item>("addons"),
-      db.list<{ name: string; position: number }>("categories"),
-      readTokenSales(db),
-      db.list<Token>("numbered_tokens"),
-    ]);
-  check(c, "Configure the stall first.", 503);
-  const tickets = await db.list<Token>("lucky_dip_tokens", [
-    "campaign",
-    "==",
-    c.id,
+  const [config, food, addons, cats] = await Promise.all([
+    readConfig(db),
+    db.list<Item>("menu_items"),
+    db.list<Item>("addons"),
+    db.list<{ name: string; position: number }>("categories"),
   ]);
-  const tokens = tickets.map(({ number, state, order }) =>
-    staff && order ? { number, state, order } : { number, state },
-  );
   const items = food
     .concat(addons)
     .filter((i) => menuCategory(i.category) && (staff || i.enabled))
@@ -73,20 +49,13 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
       description: defaultItemDescription(i),
     }))
     .sort((a, b) => a.position - b.position);
-  const campaign = staff || c.published ? c : { ...c, winner: 0 };
   return {
-    tokenSales,
-    numberedTokens: numbered.map(({ number, state, order }) =>
-      staff && order ? { number, state, order } : { number, state },
-    ),
     items,
     config: {
       ...config,
       offlineOpen: config.offlineOpen ?? true,
       online: config.online && gatewayEnabled(store),
     },
-    campaign,
-    tokens,
     categories: cats
       .sort((a, b) => a.position - b.position)
       .map((i) => i.name)
@@ -114,15 +83,13 @@ export async function board(db: Db, me: Staff, kitchen = false) {
     return {
       me,
       orders: orders
-        .filter(
-          (o) =>
-            o.kind !== "tokens" &&
-            ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
+        .filter((o) =>
+          ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
         )
         .map((order) => ({
           id: order.id,
           orderId: order.orderId,
-          lines: foodLines(order),
+          lines: order.lines,
           pickup: order.pickup,
           instructions: order.instructions,
           created: order.created,
@@ -130,13 +97,12 @@ export async function board(db: Db, me: Staff, kitchen = false) {
         })),
     };
   const admin = me.role === "admin";
-  const [data, expenses, logs, staff, winners, partners, partnerEntries] =
+  const [data, expenses, logs, staff, partners, partnerEntries] =
     await Promise.all([
       catalog(db, true),
       admin ? db.list<Expense>("expenses") : [],
       admin ? db.list<Entry>("audit_logs") : [],
       admin ? db.list<Staff>("users") : [],
-      admin ? db.list<Campaign>("lucky_dip_winners") : [],
       admin ? db.list<Partner>("partners") : [],
       admin ? db.list<PartnerEntry>("partner_entries") : [],
     ]);
@@ -150,7 +116,6 @@ export async function board(db: Db, me: Staff, kitchen = false) {
     partnerEntries,
     logs: logs.sort((a, b) => b.created - a.created),
     staff,
-    winners,
   };
 }
 export async function manage(
@@ -347,75 +312,6 @@ export async function manage(
       t.put("users/" + userId, { ...user, id: userId });
       detail =
         user.email + " " + user.role + (user.active ? " enabled" : " disabled");
-    } else if (action === "tokenSales") {
-      const settings = v.tokenSales.parse(input);
-      const issued = await t.list<Token>("numbered_tokens");
-      check(
-        issued.every((i) => inTokenRange(settings, i.number)),
-        "The range must include all reserved and sold numbers.",
-      );
-      t.put(salesPath, settings);
-      detail =
-        settings.start +
-        "–" +
-        (settings.start + settings.count - 1) +
-        " · " +
-        (settings.active ? "enabled" : "paused");
-    } else if (["campaign", "draw", "publish"].includes(action)) {
-      const c = await readCampaign(t);
-      check(c, "Campaign unavailable.");
-      const tickets = await t.list<Token>("lucky_dip_tokens", [
-        "campaign",
-        "==",
-        c.id,
-      ]);
-      if (action === "campaign") {
-        const { reset, ...changes } = v.campaign.parse(input);
-        check(changes.limit <= changes.count, "Limit exceeds token count.");
-        if (reset)
-          check(
-            !tickets.length || c.published,
-            "Publish the current result before starting a new campaign.",
-          );
-        else {
-          check(!c.winner, "Start a new campaign after publishing the result.");
-          check(
-            tickets.every((t) => inTokenRange(changes, t.number)),
-            "Cannot remove a held or allocated number.",
-          );
-        }
-        const id = reset ? randomUUID() : c.id;
-        t.put(campaignPath, { ...changes, id, winner: 0, published: false });
-        detail = id + " · " + changes.count + " tokens";
-      } else if (action === "draw") {
-        check(
-          !c.winner && c.drawAt <= now,
-          "Draw is scheduled or already complete.",
-        );
-        check(
-          !tickets.some((i) => i.state === "Reserved"),
-          "Resolve pending reservations before drawing.",
-        );
-        const pool = tickets.filter((i) => i.state === "Allocated");
-        check(pool.length, "No allocated tokens yet.");
-        const winner = pool[randomInt(pool.length)].number;
-        const result = { ...c, winner, active: false };
-        t.put(campaignPath, result);
-        t.put("lucky_dip_winners/" + c.id, {
-          ...result,
-          created: now,
-          actor: me.email,
-          eligible: pool.map((p) => p.number),
-        });
-        detail =
-          c.id + " · winner #" + winner + " of " + pool.length + " entries";
-      } else {
-        check(c.winner && !c.published, "Draw a winner first.");
-        const previous = await t.get<Campaign>("lucky_dip_winners/" + c.id);
-        t.put(campaignPath, { ...c, published: true });
-        t.put("lucky_dip_winners/" + c.id, { ...previous, published: true });
-        detail = c.id + " · #" + c.winner;
-      }
     } else check(false, "Unknown operation.", 400);
     audit(t, me.email, action, detail, now);
     if (!["expense", "staff", "partner", "partnerEntry"].includes(action))

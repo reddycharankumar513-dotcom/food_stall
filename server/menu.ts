@@ -1,8 +1,6 @@
 import type { Tx } from "./store.js";
 import {
-  defaultTokenSales,
   categories,
-  emptyCampaign,
   emptyConfig,
   type Catalog,
   type Item,
@@ -117,10 +115,6 @@ export function closedCatalog(): Catalog {
     config: { ...emptyConfig, open: false, cash: false, online: false },
     items: defaultMeals(0),
     categories: [base.category],
-    campaign: emptyCampaign,
-    tokenSales: { ...defaultTokenSales, active: false },
-    tokens: [],
-    numberedTokens: [],
     demo: false,
   };
 }
@@ -146,8 +140,6 @@ export async function installMenu(t: Tx, demo: boolean) {
 
 export async function initializeStall(t: Tx) {
   t.put("settings/store", emptyConfig);
-  t.put("settings/token_sales", defaultTokenSales);
-  t.put("lucky_dip_campaigns/current", emptyCampaign);
   await installMenu(t, false);
   categories.forEach((name, position) =>
     t.put("categories/" + position, { name, position }),

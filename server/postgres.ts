@@ -245,8 +245,8 @@ export async function postgresStore(
       // One consistent menu snapshot per refresh. No customer or staff records.
       const { rows } = await pool.query(
         `select path, data from ${table}
-         where path in ('settings/store','settings/token_sales','lucky_dip_campaigns/current')
-         or split_part(path, '/', 1) in ('menu_items','addons','categories','numbered_tokens','lucky_dip_tokens')`,
+         where path = 'settings/store'
+         or split_part(path, '/', 1) in ('menu_items','addons','categories')`,
       );
       const docs = new Map<string, object>(rows.map((r) => [r.path, r.data]));
       return mapReads(() => docs);

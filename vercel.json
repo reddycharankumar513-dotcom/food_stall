@@ -6,7 +6,6 @@
   "functions": { "api/stall.ts": { "maxDuration": 60 } },
   "crons": [{ "path": "/api/stall", "schedule": "0 0 * * *" }],
   "rewrites": [
-    { "source": "/tokens", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/kitchen", "destination": "/index.html" }
   ],

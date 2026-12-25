@@ -378,89 +378,6 @@ h1 {
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.ticket-preview {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: clamp(18px, 3vw, 44px);
-  padding: 14px 28px 14px 14px;
-  margin-top: 22px;
-  text-align: left;
-  background: #fff1d7;
-  border: 1px solid #f2d7ab;
-  border-radius: 21px;
-}
-.ticket-poster {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 11px;
-}
-.ticket-preview .ticket-poster {
-  width: clamp(215px, 28%, 330px);
-  flex: none;
-  box-shadow: 0 3px 10px #50220422;
-}
-.ticket-caption {
-  display: grid;
-  gap: 6px;
-  font-weight: 600;
-  margin-right: auto;
-}
-.ticket-caption > :first-child {
-  color: var(--deep);
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 1.2px;
-}
-.ticket-caption strong {
-  font: 400 clamp(26px, 3vw, 38px) / 1.06 var(--display);
-}
-.ticket-preview:hover .secondary {
-  border-color: var(--orange);
-  color: var(--deep);
-}
-.ticket-viewer {
-  max-height: 60dvh;
-  overflow: auto;
-}
-.ticket-viewer .ticket-poster {
-  margin-inline: auto;
-  max-width: calc(60dvh * 1672 / 941);
-}
-.ticket-viewer[data-zoomed="true"] .ticket-poster {
-  max-width: none;
-  width: min(1672px, max(750px, 190%));
-}
-@media (max-width: 650px) {
-  .ticket-preview {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    padding: 10px;
-    margin-top: 14px;
-    border-radius: 17px;
-  }
-  .ticket-preview .ticket-poster {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  .ticket-caption {
-    padding-left: 4px;
-  }
-  .ticket-caption span {
-    display: none;
-  }
-  .ticket-caption strong {
-    font-size: clamp(18px, 5vw, 24px);
-  }
-  .ticket-preview .secondary {
-    font-size: 13px;
-    padding-inline: 10px;
-    gap: 6px;
-  }
-}
 #menu {
   padding-top: 35px;
   scroll-margin-top: 6px;
@@ -474,7 +391,6 @@ h1 {
 .card h3,
 .modal-title,
 .choices,
-.legend,
 footer,
 .info p {
   display: flex;
@@ -871,16 +787,10 @@ legend {
   background: #fff6e2;
   flex-shrink: 0;
 }
-.soft,
-.promotion {
+.soft {
   padding: 15px;
   border-radius: 16px;
 }
-.promotion {
-  background: #fff6dc;
-  border: 1px solid #f7dd99;
-}
-.promotion p,
 .hint {
   font-size: 14px;
 }
@@ -959,49 +869,6 @@ legend {
 }
 .info p svg {
   width: 18px;
-}
-.tokens {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
-  gap: 6px;
-  max-height: 230px;
-  overflow-y: auto;
-  padding: 3px;
-}
-.tokens > * {
-  border-radius: 9px;
-  padding: 9px 0;
-  text-align: center;
-}
-.legend {
-  gap: 9px;
-  flex-wrap: wrap;
-}
-.legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  margin-right: 4px;
-}
-.Available {
-  background: white;
-  box-shadow: inset 0 0 0 1px #e8d7be;
-}
-.Selected {
-  background: var(--orange);
-  color: white;
-}
-.Reserved {
-  background: #ffc337;
-  color: #4e2b00;
-}
-.Allocated {
-  background: #887a6d;
-  color: white;
-}
-.tokens button:is(.Reserved, .Allocated) {
-  opacity: 1;
 }
 @media (max-width: 1100px) {
   .wrap {

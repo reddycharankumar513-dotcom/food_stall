@@ -2,12 +2,11 @@
 
 **Explore different types of Parotta.**
 
-A pickup ordering site for a single stall. Customers order as guests. The kitchen sees confirmed food tickets, quantities, notes and pickup times. Staff verify payments and collection. Lucky Dip Tokens cost ₹50 each. They can be bought alone or paid for with food in a single checkout.
+A pickup ordering site for a single stall. Customers order as guests. The kitchen sees confirmed food tickets, quantities, notes and pickup times. Staff verify payments and collection.
 
 | Route | Audience | What it does |
 | --- | --- | --- |
 | `/` | Customers | Browse, save dishes, pre-order, submit payment details, track and print a receipt |
-| [`/tokens`](http://127.0.0.1:5173/tokens) | Customers | Choose Lucky Dip Tokens and review the shared cart |
 | `/admin` | Administrators and cashiers | Process orders, run the stall, manage stock and review finances |
 | `/kitchen` | Kitchen and authorized staff | Prepare and release paid orders |
 | `/api/stall` | Application | Validated Node API, public menu images and authenticated maintenance |
@@ -107,22 +106,20 @@ On the final domain, print the menu QR from Website settings and scan it on a ph
 
 - **Offline orders** is the admin and cashier screen for in-person sales. It needs a network connection to reserve shared stock and issue the next receipt. Pausing public ordering leaves the counter available. Staff can omit customer details and print the receipt with its collection code after payment. A customer needs a mobile number on the order to look it up on a different device.
 - Use **Payments** to filter by payment method, confirm cash received or check a Razorpay payment. After the server keys are configured and deployed, an administrator can select **Enable Razorpay** here for both website and counter checkout. For a walk-in, choose Razorpay during checkout and use **Pay with Razorpay** on the receipt or payment card. Check any uncertain payment with the provider before taking payment again.
-- The server recalculates prices and discounts in integer paise. A transaction reserves stock and optional numbers for ten minutes. Going back from checkout releases that hold. Order submission is idempotent per checkout key.
+- The server recalculates prices and discounts in integer paise. A transaction reserves stock for ten minutes. Going back from checkout releases that hold. Order submission is idempotent per checkout key.
 - A pending checkout has a payment reference such as `PAY-0001`. Once the cashier confirms cash or UPI, or the gateway verifies a captured payment, the receipt shows a unique order ID such as `LP-0001` and the pickup QR. IDs follow payment confirmation order. The original reference keeps working. Customers can use **Track Order** with either number and their original mobile number. Recent receipt keys and cart selections remain on that browser. Use a private session on shared devices.
 - The database keeps the checkout reference in `orders.id` and indexes the paid `orders.orderId` in `order_ids` in the same transaction as payment confirmation. Existing LP receipts keep their numbers. Preserve both counters in `settings` and the ID index when backing up the stall.
-- A pending cash order expires after 30 minutes and releases reserved food and token numbers together. Submitted UPI and online token orders keep their numbers reserved until staff confirm or reject payment. Staff must resolve abandoned electronic orders after checking the merchant ledger. Expired holds are reclaimed on active reads and before reservations. The scheduled endpoint also runs during idle periods.
+- A pending cash order expires after 30 minutes and releases reserved food stock. Expired holds are reclaimed on active reads and before reservations. The scheduled endpoint also runs during idle periods.
 - Manual UPI requires a unique transaction reference. A screenshot is optional and private. Compare the actual incoming amount and reference in the merchant account before approving. A screenshot never settles an order. Record cash only after receiving it.
 - Razorpay is optional. Set the two server keys, configure capture at the provider, and enable the method. Start with test keys in staging. Checkout verifies the returned signature and fetches the matching captured INR payment server-side. If the buyer closes the page, staff can use **Check Razorpay** to reconcile the provider order. Check the provider before cancelling an unresolved order. There is no automatic refund initiation. Return the full amount through the original payment channel first, then use **Record refund** once.
 - Paid orders move from Confirmed to Preparing to Ready for pickup. Collection checks the code and order state in one transaction. Only unprepared cancellations or refunds return stock. The kitchen sound button needs a tap to enable browser audio.
-- Use **+** and **−** in the cart to add the next available token or remove one. **Checkout** charges the combined total for food, extras and tokens. Orders have one payment, receipt and pickup code. The **Lucky Dip Tokens** page lets you choose specific numbers from 1303 through 1400. Each costs ₹50, with a limit of 10 per token order. Cashiers can use the walk-in cart or **Sell Lucky Dip Tokens** in Live orders. After payment, token-only orders go directly to counter pickup. A combined order sends just the food and extras to the kitchen. The token register counts only the token portion of each payment. Staff can scan the collection QR once. Refunds before pickup return numbers for resale. Collected numbers remain used.
-- Administrators can pause sales, edit the range and limit, or export the register in **Lucky Dip Tokens**. The server keeps these purchases in `numbered_tokens` with configuration in `settings/token_sales`. They never enter a prize draw. Legacy free promotions have separate records and are disabled on fresh installations.
-- Finance uses Asia/Kolkata time. Gross verified revenue includes payments on their verification dates. Net revenue subtracts refunds on their recording dates. Net profit also subtracts recorded expenses. Average order value divides gross by verified orders. Pending amounts never enter collected revenue. Promotional participation is counted separately from food and paid add-ons.
+- Finance uses Asia/Kolkata time. Gross verified revenue includes payments on their verification dates. Net revenue subtracts refunds on their recording dates. Net profit also subtracts recorded expenses. Average order value divides gross by verified orders. Pending amounts never enter collected revenue.
 
 ## Data and access
 
 Database writes are server-only. The Supabase client refreshes authorized API data every five seconds. With Firestore, browser listeners receive opaque change signals and the application also refreshes periodically. The local demo uses short polling. The backend checks the configured provider's staff sessions and active roles, rejects unexpected origins and rate-limits guest checkout and manual lookups.
 
-Domain collections are `users`, `menu_items`, `categories`, `addons`, `orders`, `order_items`, `order_events`, `payments`, `refunds`, `lucky_dip_tokens`, `lucky_dip_campaigns`, `lucky_dip_winners`, `inventory`, `expenses`, `settings` and `audit_logs`. Other collections store holds, receipt keys, transaction references, public photos, private proofs, rate limits and change signals. Empty collections appear on first write. A missing token document within the current range means the number is available.
+Domain collections are `users`, `menu_items`, `categories`, `addons`, `orders`, `order_items`, `order_events`, `payments`, `refunds`, `inventory`, `expenses`, `settings` and `audit_logs`. Other collections store holds, receipt keys, transaction references, public photos, private proofs, rate limits and change signals. Empty collections appear on first write.
 
 Size and test the service for your actual event. The admin board reads the stall's order history, expenses and logs for live client-side reports. Archive closed events under an appropriate retention policy before reusing a large database. Monitor Firestore reads, function payloads and latency. Define who can see receipts and when to remove old customer details, screenshots and redundant photos. Keep production data out of development.
 
@@ -141,7 +138,7 @@ The Chrome tests start an isolated in-memory API with the built frontend at port
 firebase emulators:exec --only firestore --project demo-live-paroto "npm test"
 ```
 
-The integration suite clears only the named local demo database. It refuses external emulator hosts and live service credentials. The browser suite verifies food-only, token-only and combined checkouts, staff and kitchen synchronization, photo uploads, pricing, inventory, expenses and report totals. Live merchant transfers, real account provisioning and Vercel deployment require the operator's configured services.
+The integration suite clears only the named local demo database. It refuses external emulator hosts and live service credentials. The browser suite verifies food checkouts, staff and kitchen synchronization, photo uploads, pricing, inventory, expenses and report totals. Live merchant transfers, real account provisioning and Vercel deployment require the operator's configured services.
 
 The [food assets](public/food) were generated with the built-in image generation tool. [Photography prompts](docs/photography.md) are included. The typefaces ship locally through Fontsource. Rollup uses its WebAssembly distribution for compatibility with Windows application control.
 

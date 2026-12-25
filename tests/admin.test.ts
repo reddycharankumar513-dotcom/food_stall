@@ -156,7 +156,6 @@ test("investments weight profit and shared costs, with atomic reimbursement and 
       total: 10001,
       paidAt: 1,
       lines: [],
-      tokens: [],
       method: "cash",
     });
     tx.put("orders/refund", {
@@ -164,7 +163,6 @@ test("investments weight profit and shared costs, with atomic reimbursement and 
       paidAt: 1,
       refundedAt: 2,
       lines: [],
-      tokens: [],
       method: "cash",
     });
   });

@@ -141,17 +141,15 @@ test(
       open: true,
       offlineOpen: true,
     });
-    tx.put("menu_items/bun-veg", { ...bun, stock: 2 });
+    tx.put("menu_items/bun-veg", { ...bun, stock: 1 });
   });
   const now = Date.now();
-  const mixed = {
-    kind: "mixed",
-    tokens: [1303],
-    total: 11900,
+  const orderReq = {
+    total: 6900,
     items: [{ id: "bun-veg", qty: 1 }],
   };
   const attempts = await Promise.allSettled(
-    [1, 2].map(() => reserve(db, { ...mixed, key: randomUUID() }, now, admin!)),
+    [1, 2].map(() => reserve(db, { ...orderReq, key: randomUUID() }, now, admin!)),
   );
   assert.equal(attempts.filter((r) => r.status === "fulfilled").length, 1);
   const success = attempts.find((r) => r.status === "fulfilled");
@@ -189,8 +187,7 @@ test(
     const again = await postgresStore(pool, "prisma");
     assert.deepEqual(await again.get("order_ids/LP-0001"), { order: order.id });
     const data = await catalog(again);
-    assert.equal(data.items.find((i) => i.id === bun.id)?.stock, 1);
-    assert.equal(data.numberedTokens[0].state, "Allocated");
+    assert.equal(data.items.find((i) => i.id === bun.id)?.stock, 0);
     assert.equal(
       (await again.list("orders", ["stage", "==", "Confirmed"])).length,
       1,
@@ -264,7 +261,6 @@ test(
       });
     const menu = await (await post("catalog")).json();
     assert.equal(menu.config.open, true);
-    assert.equal(menu.numberedTokens[0].state, "Allocated");
     assert.equal((await post("board")).status, 401);
     assert.equal((await post("board", "bad-session")).status, 401);
     assert.equal((await post("board", "confirmed-user")).status, 403);
@@ -301,15 +297,18 @@ test(
       404,
     );
     // Two cashiers on separate store instances confirm different receipts.
+    const killi = menu.items.find((i: { id: string }) => i.id === "killi-veg")!;
+    await db.tx(async (tx) =>
+      tx.put("menu_items/killi-veg", { ...killi, stock: 4 }),
+    );
     const sales = await Promise.all(
-      [db, again].map(async (store, i) => {
+      [db, again].map(async (store) => {
         const h = await reserve(
           store,
           {
-            kind: "tokens",
             key: randomUUID(),
-            total: 5000,
-            tokens: [1304 + i],
+            total: 19900,
+            items: [{ id: "killi-veg", qty: 1 }],
           },
           now,
           admin!,

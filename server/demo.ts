@@ -1,29 +1,15 @@
 import {
   categories,
-  emptyCampaign,
   emptyConfig,
-  defaultTokenSales,
   type Item,
 } from "../src/model.js";
 import type { Db } from "./store.js";
-import { campaignPath, readCampaign, salesPath, setItem } from "./orders.js";
+import { setItem } from "./orders.js";
 import { defaultItemDescription, defaultMeals, installMenu } from "./menu.js";
 
 export async function seedDemo(db: Db) {
   await db.tx(async (t) => {
     if (await t.get("settings/store")) {
-      const current = await readCampaign(t);
-      if (!(await t.get(salesPath))) {
-        t.put(salesPath, defaultTokenSales);
-        // Retain previously issued free promotions and their original receipts.
-        if (
-          current &&
-          !current.winner &&
-          !(await t.list("lucky_dip_tokens", ["campaign", "==", current.id], 1))
-            .length
-        )
-          t.put(campaignPath, { ...current, active: false });
-      }
       if (!(await t.get("settings/menu_version"))) {
         // Retire only the old demo dishes. Keep their IDs for existing receipts.
         for (const item of await t.list<Item>("menu_items")) {
@@ -64,8 +50,6 @@ export async function seedDemo(db: Db) {
       upi: true,
       upiId: "demo@invalid",
     });
-    t.put(campaignPath, emptyCampaign);
-    t.put(salesPath, defaultTokenSales);
     categories.forEach((name, position) =>
       t.put("categories/" + position, { name, position }),
     );
