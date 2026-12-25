@@ -89,6 +89,9 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
     ],
   );
   assert.equal(new Set(dishes.map((i) => i.id)).size, 10);
+  for (const item of data.items) {
+    assert(item.description.trim().length >= 20, `Missing description for ${item.id}`);
+  }
   const items = dishes.map((i) => ({ id: i.id, qty: 1 }));
   await assert.rejects(
     reserve(db, { ...basket(), items: [items[1]] }, now),

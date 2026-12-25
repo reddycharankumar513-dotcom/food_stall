@@ -21,42 +21,68 @@ const dishes: {
     name: "Bun Parotta",
     veg: 69,
     nonVeg: 79,
-    description: "Puffy, golden layers with a soft centre.",
+    description:
+      "Thick, puffy Madurai-style bun parotta with crisp golden swirls outside, soft airy layers inside, served with rich curry.",
   },
   {
     id: "killi",
     name: "Killi Parotta",
     veg: 199,
     nonVeg: 199,
-    description: "Hand-torn parotta soaked in rich gravy.",
+    description:
+      "Hand-torn flaky parotta soaked in slow-simmered spicy salna gravy, sealed and steamed in a fragrant banana leaf.",
   },
   {
     id: "kuthu",
     name: "Kuthu Parotta",
     veg: 149,
     nonVeg: 149,
-    description: "Finely chopped parotta tossed on the tawa.",
+    description:
+      "Finely minced parotta tossed hot on the iron tawa with onions, curry leaves, crushed spices, and hearty curry.",
   },
   {
     id: "nool",
     name: "Nool Parotta",
     veg: 129,
     nonVeg: 129,
-    description: "Delicate, thread-like layers with crisp edges.",
+    description:
+      "Delicate, thread-like string parotta coiled into crisp golden layers with a melt-in-mouth centre and warm curry.",
   },
   {
     id: "gopi",
     name: "Gopi Parotta",
     veg: 89,
-    description: "Flaky parotta tossed with spiced cauliflower gobi masala.",
+    description:
+      "Flaky layered parotta paired with crispy cauliflower gobi tossed in bold, tangy South Indian masala.",
   },
   {
     id: "formal",
     name: "Formal Parotta",
     veg: 89,
-    description: "Classic layered parotta served with vegetable kurma.",
+    description:
+      "Classic soft and flaky Malabar parotta folded fresh off the tawa, served with creamy vegetable kurma.",
   },
 ];
+
+const extraDescription =
+  "One freshly griddled, flaky Malabar parotta to pair with extra curry or your favourite dish.";
+
+const legacyDescriptions = new Set([
+  "",
+  "Puffy, golden layers with a soft centre.",
+  "Hand-torn parotta soaked in rich gravy.",
+  "Finely chopped parotta tossed on the tawa.",
+  "Delicate, thread-like layers with crisp edges.",
+  "Flaky parotta tossed with spiced cauliflower gobi masala.",
+  "Classic layered parotta served with vegetable kurma.",
+  "One extra flaky parotta.",
+]);
+
+export function defaultItemDescription(item: Pick<Item, "id" | "description">) {
+  if (!legacyDescriptions.has(item.description.trim())) return item.description;
+  if (item.id === "item9") return extraDescription;
+  return defaultMeals(0).find((m) => m.id === item.id)?.description ?? item.description;
+}
 
 const base = { category: "Parottas", enabled: true, discount: 0, badge: "" };
 
@@ -107,7 +133,7 @@ export async function installMenu(t: Tx, demo: boolean) {
       id: "item9",
       name: "Extra Parotta",
       price: 2000,
-      description: "One extra flaky parotta.",
+      description: extraDescription,
       image: "/food/parotta.webp",
       position: 10,
       veg: true,
@@ -115,7 +141,7 @@ export async function installMenu(t: Tx, demo: boolean) {
       stock: demo ? 40 : 0,
     });
   }
-  t.put("settings/menu_version", { version: 2 });
+  t.put("settings/menu_version", { version: 3 });
 }
 
 export async function initializeStall(t: Tx) {

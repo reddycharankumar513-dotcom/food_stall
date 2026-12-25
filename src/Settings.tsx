@@ -613,6 +613,9 @@ export default function Settings({ page, data, refresh }: PanelProps) {
                     {money(unit(i))} · {i.stock} available ·{" "}
                     {i.enabled ? (i.stock ? "Active" : "Sold out") : "Hidden"}
                   </p>
+                  {i.description && (
+                    <small className="block muted">{i.description}</small>
+                  )}
                 </div>
                 <button className="secondary" onClick={() => setEdit(i)}>
                   Edit

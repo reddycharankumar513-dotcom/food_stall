@@ -32,6 +32,7 @@ import {
 } from "./orders.js";
 import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
+import { defaultItemDescription } from "./menu.js";
 import { gatewayEnabled } from "./paymentConfig.js";
 
 // Keep catalog snapshots small. Payment screenshots never use this public path.
@@ -66,9 +67,11 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
   const items = food
     .concat(addons)
     .filter((i) => menuCategory(i.category) && (staff || i.enabled))
-    .map((i) =>
-      i.name === "Nool Poratta" ? { ...i, name: "Nool Parotta" } : i,
-    )
+    .map((i) => ({
+      ...i,
+      name: i.name === "Nool Poratta" ? "Nool Parotta" : i.name,
+      description: defaultItemDescription(i),
+    }))
     .sort((a, b) => a.position - b.position);
   const campaign = staff || c.published ? c : { ...c, winner: 0 };
   return {

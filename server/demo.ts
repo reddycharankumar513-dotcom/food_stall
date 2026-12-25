@@ -7,7 +7,7 @@ import {
 } from "../src/model.js";
 import type { Db } from "./store.js";
 import { campaignPath, readCampaign, salesPath, setItem } from "./orders.js";
-import { defaultMeals, installMenu } from "./menu.js";
+import { defaultItemDescription, defaultMeals, installMenu } from "./menu.js";
 
 export async function seedDemo(db: Db) {
   await db.tx(async (t) => {
@@ -38,8 +38,19 @@ export async function seedDemo(db: Db) {
           t.put("menu_items/" + id, { ...item, name: "Nool Parotta" });
       }
       for (const item of defaultMeals(48)) {
-        if (!(await t.get<Item>("menu_items/" + item.id)))
-          setItem(t, item);
+        const currentItem = await t.get<Item>("menu_items/" + item.id);
+        if (!currentItem) setItem(t, item);
+        else {
+          const nextDesc = defaultItemDescription(currentItem);
+          if (nextDesc !== currentItem.description)
+            t.put("menu_items/" + item.id, { ...currentItem, description: nextDesc });
+        }
+      }
+      const extra = await t.get<Item>("addons/item9");
+      if (extra) {
+        const nextDesc = defaultItemDescription(extra);
+        if (nextDesc !== extra.description)
+          t.put("addons/item9", { ...extra, description: nextDesc });
       }
       return;
     }
