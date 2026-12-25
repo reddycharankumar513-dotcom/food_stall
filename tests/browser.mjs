@@ -197,8 +197,11 @@ try {
     await customer.locator("dialog .choices button").first().waitFor();
     assert.deepEqual(
       await customer.locator("dialog .choices button").allTextContents(),
-      ["Razorpay"],
+      ["Razorpay", "Cash at stall"],
     );
+    await click(customer, "Cash at stall");
+    await customer.getByText("Place order · ₹69", { exact: true }).waitFor();
+    await click(customer, "Razorpay");
     await input(customer, "name", "Online Buyer");
     await input(customer, "mobile", "9000000000");
     await click(customer, "Pay with Razorpay · ₹69");
@@ -208,7 +211,7 @@ try {
     await customer.close();
   }
   console.log(
-    "Offline cash/UPI only, online Razorpay Standard Checkout only, mobile layout and sequential receipts passed",
+    "Offline cash/UPI and online Razorpay/cash checkout, mobile layout and sequential receipts passed",
   );
   await owner.close();
   delete process.env.LP_ADMIN_SETUP;
@@ -337,7 +340,7 @@ try {
   await store.locator("dialog .choices button").first().waitFor();
   assert.deepEqual(
     await store.locator("dialog .choices button").allTextContents(),
-    ["Razorpay"],
+    ["Razorpay", "Cash at stall"],
   );
   await input(store, "name", "Demo Customer");
   await input(store, "mobile", "9000000000");

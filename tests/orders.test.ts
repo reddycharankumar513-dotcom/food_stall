@@ -419,8 +419,15 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
 
   const cfg = (await catalog(db)).config;
   await assert.rejects(
-    manage(db, admin, "settings", { ...cfg, online: false, open: true }, now, async () => ""),
-    /Enable Razorpay to accept online orders/,
+    manage(
+      db,
+      admin,
+      "settings",
+      { ...cfg, online: false, cash: false, open: true },
+      now,
+      async () => "",
+    ),
+    /Enable Razorpay or Cash at stall/,
   );
   await assert.rejects(
     manage(
@@ -434,16 +441,22 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
     /Enable Cash at stall or UPI QR/,
   );
 
-  // Online orders accept ONLY Razorpay; cash and offline UPI are rejected.
+  // Online orders accept Razorpay and Cash at stall; UPI is rejected.
   const first = await reserve(db, basket(), now);
   await assert.rejects(
-    place(db, { ...onlineCheckout(first.id), method: "cash" }, now),
-    /Online orders only accept Razorpay/,
-  );
-  await assert.rejects(
     place(db, { ...onlineCheckout(first.id), method: "upi", reference: "UTR111222" }, now),
-    /Online orders only accept Razorpay/,
+    /Online orders only accept Razorpay or Cash at stall/,
   );
+  const guestCashHold = await reserve(db, basket(), now);
+  const guestCash = await place(
+    db,
+    { ...onlineCheckout(guestCashHold.id), method: "cash" },
+    now,
+  );
+  assert.equal(guestCash.method, "cash");
+  assert.equal(guestCash.walkIn, false);
+  assert.equal(guestCash.expiresAt, now + 1800000);
+  await updateOrder(db, { id: guestCash.id, op: "cancel" }, now, admin);
   const guest = await place(db, onlineCheckout(first.id), now);
 
   // Offline orders accept ONLY Cash at stall or UPI; Razorpay is rejected.

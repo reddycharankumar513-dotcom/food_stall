@@ -194,7 +194,7 @@ function Website({
     offlineOpen: "Offline orders",
     pickupRequired: "Require pickup time",
     online: "Razorpay (Online orders)",
-    cash: "Cash at stall (Offline orders)",
+    cash: "Cash at stall",
     upi: "UPI QR (Offline orders)",
   };
   return (
@@ -216,8 +216,8 @@ function Website({
         ))}
       </div>
       <small>
-        Online orders use Razorpay only. Offline (counter) orders use Cash at
-        stall and UPI QR.
+        Online orders accept Razorpay and Cash at stall. Offline (counter)
+        orders accept Cash at stall and UPI QR.
         {!razorpayConfigured &&
           " Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server to enable Razorpay."}
       </small>

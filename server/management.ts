@@ -169,8 +169,8 @@ export async function manage(
         "Configure Razorpay server keys first.",
       );
       check(
-        !cfg.open || cfg.online,
-        "Enable Razorpay to accept online orders.",
+        !cfg.open || cfg.online || cfg.cash,
+        "Enable Razorpay or Cash at stall to accept online orders.",
       );
       check(
         !cfg.offlineOpen || cfg.cash || cfg.upi,

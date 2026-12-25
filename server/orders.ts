@@ -268,8 +268,9 @@ export async function place(
       );
     } else {
       check(
-        b.method === "online" && s.online && gatewayEnabled(db),
-        "Online orders only accept Razorpay.",
+        (b.method === "online" && s.online && gatewayEnabled(db)) ||
+          (b.method === "cash" && s.cash),
+        "Online orders only accept Razorpay or Cash at stall.",
       );
     }
     check(!s.pickupRequired || b.pickup, "Choose a pickup time.");

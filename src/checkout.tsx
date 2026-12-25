@@ -185,7 +185,7 @@ export function Cart({
               <small>
                 {walkIn
                   ? "Enable Cash at stall or UPI QR in Website settings."
-                  : "Online Razorpay payments are currently unavailable."}
+                  : "Enable Razorpay or Cash at stall in Website settings."}
               </small>
             )}
             <button
@@ -342,7 +342,7 @@ export function Checkout({
             <small className="low">
               {walkIn
                 ? "Enable Cash at stall or UPI QR in Website settings."
-                : "Razorpay is unavailable for online orders right now."}
+                : "Razorpay and Cash at stall are unavailable for online orders right now."}
             </small>
           )}
         </fieldset>

@@ -169,8 +169,8 @@ export default function Reports({ data, page, refresh }: PanelProps) {
           </div>
           <Notice error={error} />
           <small>
-            Online orders use Razorpay. Offline orders use Cash at stall and UPI
-            QR.
+            Online orders accept Razorpay and Cash at stall. Offline orders
+            accept Cash at stall and UPI QR.
           </small>
           {busy && <small>Updating order settings…</small>}
           <div className="toolbar">
