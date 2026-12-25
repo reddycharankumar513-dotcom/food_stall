@@ -66,6 +66,9 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
   const items = food
     .concat(addons)
     .filter((i) => menuCategory(i.category) && (staff || i.enabled))
+    .map((i) =>
+      i.name === "Nool Poratta" ? { ...i, name: "Nool Parotta" } : i,
+    )
     .sort((a, b) => a.position - b.position);
   const campaign = staff || c.published ? c : { ...c, winner: 0 };
   return {
@@ -271,6 +274,58 @@ export async function manage(
         partner.name +
         " · " +
         entry.amount / 100 +
+        " INR";
+    } else if (action === "editPartner") {
+      const { id, name } = v.editPartner.parse(input);
+      const partner = await t.get<Partner>("partners/" + id);
+      check(partner, "Partner not found.", 404);
+      const partners = await t.list<Partner>("partners");
+      check(
+        !partners.some(
+          (p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase(),
+        ),
+        "That partner is already on the list.",
+      );
+      t.put("partners/" + id, { ...partner, name });
+      detail = partner.name + " → " + name;
+    } else if (action === "editPartnerEntry") {
+      const { id, amount, note } = v.editPartnerEntry.parse(input);
+      const entry = await t.get<PartnerEntry>("partner_entries/" + id);
+      check(entry, "Entry not found.", 404);
+      const partner = await t.get<Partner>("partners/" + entry.partnerId);
+      check(partner, "Partner not found.", 404);
+      if (entry.kind !== "investment") {
+        const [orders, expenses, partners, entries] = await Promise.all([
+          t.list<Order>("orders"),
+          t.list<Expense>("expenses"),
+          t.list<Partner>("partners"),
+          t.list<PartnerEntry>("partner_entries"),
+        ]);
+        const row = shareSummary(
+          orders,
+          expenses,
+          partners,
+          entries.filter((e) => e.id !== id),
+        ).rows.find((p) => p.id === entry.partnerId);
+        check(row, "Partner not found.");
+        if (entry.kind === "reimbursement")
+          check(
+            amount <= row.due,
+            "Amount exceeds the unpaid expense balance.",
+          );
+        else
+          check(
+            amount <= row.payable,
+            "Amount exceeds the available profit share.",
+          );
+      }
+      t.put("partner_entries/" + id, { ...entry, amount, note });
+      detail =
+        entryLabels[entry.kind] +
+        " updated · " +
+        partner.name +
+        " · " +
+        amount / 100 +
         " INR";
     } else if (action === "expense") {
       const { key, ...data } = v.expense.parse(input);

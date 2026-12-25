@@ -154,7 +154,7 @@ export function csv(name: string, rows: (string | number | boolean)[][]) {
   );
   const a = document.createElement("a");
   a.href = url;
-  a.download = "LIVE PAROTO " + name + ".csv";
+  a.download = "LIVE PAROTTA " + name + ".csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

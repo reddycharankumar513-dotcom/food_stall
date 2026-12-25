@@ -17,7 +17,7 @@ import {
   place,
   updateOrder,
 } from "./orders.js";
-import { gateway } from "./razorpay.js";
+import { createOrder, gateway, verifyPaymentSignature } from "./razorpay.js";
 import { ownerRequest, ownerSession } from "./owner.js";
 import * as v from "./validation.js";
 
@@ -172,7 +172,8 @@ async function handle(
     return uid;
   });
 }
-export function api(local?: Db) {
+export type ApiRoute = "create-order" | "verify-payment";
+export function api(local?: Db, fixedRoute?: ApiRoute) {
   const connection = postgresConfig();
   const menuOnly =
     !local &&
@@ -196,10 +197,15 @@ export function api(local?: Db) {
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Cache-Control", "private, no-store");
     try {
-      const photoId = new URL(
-        req.url || "/",
-        "http://localhost",
-      ).searchParams.get("photo");
+      const url = new URL(req.url || "/", "http://localhost");
+      const photoId = url.searchParams.get("photo");
+      const route =
+        fixedRoute ??
+        (url.pathname === "/api/create-order"
+          ? "create-order"
+          : url.pathname === "/api/verify-payment"
+            ? "verify-payment"
+            : undefined);
       if (req.method === "GET" && photoId && /^[0-9a-f]{64}$/.test(photoId)) {
         const db = await database();
         const value = (await db.get<{ value: string }>("photos/" + photoId))
@@ -244,10 +250,34 @@ export function api(local?: Db) {
         }
         body = JSON.parse(Buffer.concat(chunks).toString());
       }
-      const result =
-        menuOnly && v.action.parse(body).action === "catalog"
-          ? closedCatalog()
-          : await handle(await database(), req, res, body);
+      let result: unknown;
+      if (route === "create-order") {
+        const b = body as Record<string, unknown>;
+        if (b && typeof b === "object" && b.id && b.key) {
+          const db = await database();
+          await throttle(db, req, "gateway", Date.now());
+          result = await gateway(db, "gateway", body);
+        } else {
+          result = await createOrder(
+            body as { amount: number; currency?: string; receipt?: string },
+          );
+        }
+      } else if (route === "verify-payment") {
+        const b = body as Record<string, unknown>;
+        if (b && typeof b === "object" && b.id && b.key) {
+          const db = await database();
+          await throttle(db, req, "verify", Date.now());
+          const order = await gateway(db, "verify", body);
+          result = { ok: true, verified: true, order };
+        } else {
+          result = { ok: true, verified: true, ...verifyPaymentSignature(body) };
+        }
+      } else {
+        result =
+          menuOnly && v.action.parse(body).action === "catalog"
+            ? closedCatalog()
+            : await handle(await database(), req, res, body);
+      }
       res.end(JSON.stringify(result ?? {}));
     } catch (error) {
       const invalid = error instanceof ZodError || error instanceof SyntaxError;

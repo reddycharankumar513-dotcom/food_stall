@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { expenseTypes, categories, normalizeReference } from "../src/model.js";
+import { categories, normalizeReference } from "../src/model.js";
 const bool = z.boolean();
 const text = z.string().trim().max(140);
 const field = text.min(1);
@@ -147,7 +147,7 @@ export const campaign = z
 export const expense = z.object({
   partnerId: z.union([z.uuid(), z.literal("")]).optional(),
   key: z.uuid().optional(),
-  category: z.enum(expenseTypes),
+  category: field.max(60),
   amount: number.min(1),
   note: text,
 });
@@ -156,12 +156,21 @@ export const partner = z.object({
   amount: number,
   key: z.uuid(),
 });
+export const editPartner = z.object({
+  id: z.uuid(),
+  name: field.max(70),
+});
 export const partnerEntry = z.object({
   partnerId: z.uuid(),
   kind: z.enum(["investment", "reimbursement", "payout"]),
   amount: number.min(1),
   note: text,
   key: z.uuid(),
+});
+export const editPartnerEntry = z.object({
+  id: z.uuid(),
+  amount: number.min(1),
+  note: text,
 });
 export const staff = z.object({
   email: z.email(),

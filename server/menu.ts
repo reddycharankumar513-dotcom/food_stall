@@ -9,7 +9,13 @@ import {
 } from "../src/model.js";
 import { setItem } from "./orders.js";
 
-const dishes = [
+const dishes: {
+  id: string;
+  name: string;
+  veg: number;
+  nonVeg?: number;
+  description: string;
+}[] = [
   {
     id: "bun",
     name: "Bun Parotta",
@@ -33,30 +39,44 @@ const dishes = [
   },
   {
     id: "nool",
-    name: "Nool Poratta",
+    name: "Nool Parotta",
     veg: 129,
     nonVeg: 129,
     description: "Delicate, thread-like layers with crisp edges.",
+  },
+  {
+    id: "gopi",
+    name: "Gopi Parotta",
+    veg: 89,
+    description: "Flaky parotta tossed with spiced cauliflower gobi masala.",
+  },
+  {
+    id: "formal",
+    name: "Formal Parotta",
+    veg: 89,
+    description: "Classic layered parotta served with vegetable kurma.",
   },
 ];
 
 const base = { category: "Parottas", enabled: true, discount: 0, badge: "" };
 
 // Separate inventory IDs keep both curry choices independent through checkout.
-function meals(stock: number) {
+export function defaultMeals(stock: number) {
   const items: Item[] = [];
-  dishes.forEach((dish, index) => {
-    for (const veg of [true, false]) {
+  let pos = 0;
+  dishes.forEach((dish) => {
+    const choices = dish.nonVeg != null ? [true, false] : [true];
+    for (const veg of choices) {
       items.push({
         ...base,
         id: dish.id + (veg ? "-veg" : "-nonveg"),
         name: dish.name,
         description: dish.description,
-        price: (veg ? dish.veg : dish.nonVeg) * 100,
+        price: (veg ? dish.veg : dish.nonVeg!) * 100,
         image: "/food/" + dish.id + ".webp",
-        position: index * 2 + (veg ? 0 : 1),
+        position: pos++,
         veg,
-        curry: true,
+        curry: choices.length > 1,
         addon: false,
         stock,
       });
@@ -68,8 +88,8 @@ function meals(stock: number) {
 // A new deployment can show the published dishes without simulating a database.
 export function closedCatalog(): Catalog {
   return {
-    config: { ...emptyConfig, open: false, cash: false },
-    items: meals(0),
+    config: { ...emptyConfig, open: false, cash: false, online: false },
+    items: defaultMeals(0),
     categories: [base.category],
     campaign: emptyCampaign,
     tokenSales: { ...defaultTokenSales, active: false },
@@ -80,7 +100,7 @@ export function closedCatalog(): Catalog {
 }
 
 export async function installMenu(t: Tx, demo: boolean) {
-  for (const item of meals(demo ? 48 : 0)) setItem(t, item);
+  for (const item of defaultMeals(demo ? 48 : 0)) setItem(t, item);
   if (!(await t.get<Item>("addons/item9"))) {
     setItem(t, {
       ...base,
@@ -89,13 +109,13 @@ export async function installMenu(t: Tx, demo: boolean) {
       price: 2000,
       description: "One extra flaky parotta.",
       image: "/food/parotta.webp",
-      position: 9,
+      position: 10,
       veg: true,
       addon: true,
       stock: demo ? 40 : 0,
     });
   }
-  t.put("settings/menu_version", { version: 1 });
+  t.put("settings/menu_version", { version: 2 });
 }
 
 export async function initializeStall(t: Tx) {

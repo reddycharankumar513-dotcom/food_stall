@@ -6,8 +6,8 @@ import {
   type Item,
 } from "../src/model.js";
 import type { Db } from "./store.js";
-import { campaignPath, readCampaign, salesPath } from "./orders.js";
-import { installMenu } from "./menu.js";
+import { campaignPath, readCampaign, salesPath, setItem } from "./orders.js";
+import { defaultMeals, installMenu } from "./menu.js";
 
 export async function seedDemo(db: Db) {
   await db.tx(async (t) => {
@@ -32,12 +32,22 @@ export async function seedDemo(db: Db) {
         }
         await installMenu(t, true);
       }
+      for (const id of ["nool-veg", "nool-nonveg"]) {
+        const item = await t.get<Item>("menu_items/" + id);
+        if (item?.name === "Nool Poratta")
+          t.put("menu_items/" + id, { ...item, name: "Nool Parotta" });
+      }
+      for (const item of defaultMeals(48)) {
+        if (!(await t.get<Item>("menu_items/" + item.id)))
+          setItem(t, item);
+      }
       return;
     }
     t.put("settings/store", {
       ...emptyConfig,
       open: true,
       offlineOpen: true,
+      online: true,
       location: "Stall 07 · Food Court",
       hours: "5:00 PM – 11:00 PM",
       upi: true,

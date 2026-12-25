@@ -1,6 +1,6 @@
-# LIVE PAROTO
+# LIVE PAROTTA
 
-**Hot Parotta. Fresh Taste.**
+**Explore different types of Parotta.**
 
 A pickup ordering site for a single stall. Customers order as guests. The kitchen sees confirmed food tickets, quantities, notes and pickup times. Staff verify payments and collection. Lucky Dip Tokens cost ₹50 each. They can be bought alone or paid for with food in a single checkout.
 
@@ -19,7 +19,9 @@ A pickup ordering site for a single stall. Customers order as guests. The kitche
 | Bun Parotta | ₹69 | ₹79 |
 | Killi Parotta | ₹199 | ₹199 |
 | Kuthu Parotta | ₹149 | ₹149 |
-| Nool Poratta | ₹129 | ₹129 |
+| Nool Parotta | ₹129 | ₹129 |
+| Gopi Parotta | ₹89 | — |
+| Formal Parotta | ₹89 | — |
 
 Use **Food items** to edit each combination and its stock separately. Matching curry options share one menu card when the name, category, description, photo and badge match. Keep **Serve with curry** checked and select **Vegetarian** for the veg option only. Extra Parotta remains a ₹20 cart add-on.
 

@@ -202,6 +202,31 @@ test("investments weight profit and shared costs, with atomic reimbursement and 
     amount: 20000,
   });
   assert.equal((await balances()).rows.find((p) => p.id === b)?.percent, 50);
+  await write("editPartner", { id: b, name: "Partner Beta" });
+  await assert.rejects(
+    write("editPartner", { id: b, name: "partner a" }),
+    /already on the list/,
+  );
+  assert.equal(
+    (await balances()).rows.find((p) => p.id === b)?.name,
+    "Partner Beta",
+  );
+  await write("editPartnerEntry", {
+    id: a,
+    amount: 40000,
+    note: "Updated opening",
+  });
+  assert.equal(
+    (await balances()).rows.find((p) => p.id === a)?.investment,
+    40000,
+  );
+  await write("expense", {
+    key: randomUUID(),
+    category: "Custom Stall Repair",
+    partnerId: "",
+    amount: 100,
+    note: "Free-text category",
+  });
   const limited = await board(db, cashier);
   assert("partners" in limited);
   assert.deepEqual(limited.partners, []);

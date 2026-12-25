@@ -6,6 +6,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { memory } from "../server/store.ts";
 import { seedDemo } from "../server/demo.ts";
 import { api } from "../server/http.ts";
+import { razorpayTransport } from "../server/razorpay.ts";
 const db = memory();
 await seedDemo(db);
 await db.tx(async (t) =>
@@ -25,20 +26,22 @@ const server = await preview({
       name: "test-stall",
       configurePreviewServer(s) {
         s.middlewares.use((req, res, next) =>
-          req.url.startsWith("/api/stall") ? void endpoint(req, res) : next(),
+          req.url.startsWith("/api/") ? void endpoint(req, res) : next(),
         );
       },
     },
   ],
 });
 const initialFetch = globalThis.fetch;
+const origCreateClient = razorpayTransport.createClient;
 let browser;
 const errors = [];
-async function setup(path, width = 1300) {
+async function setup(path, width = 1300, beforeGoto) {
   const p = await browser.newPage({ viewport: { width, height: 900 } });
   p.setDefaultTimeout(20000);
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("dialog", async (d) => d.accept());
+  if (beforeGoto) await beforeGoto(p);
   await p.goto("http://127.0.0.1:5187" + path);
   return p;
 }
@@ -82,10 +85,35 @@ try {
   await seedDemo(isolated);
   const cfg = await isolated.get("settings/store");
   await isolated.tx(async (t) =>
-    t.put("settings/store", { ...cfg, open: false }),
+    t.put("settings/store", { ...cfg, open: false, online: false }),
   );
   process.env.RAZORPAY_KEY_ID = "rzp_test_mock";
   process.env.RAZORPAY_KEY_SECRET = randomUUID();
+  let mockOrderSeq = 0;
+  let mockAmount = 6900;
+  razorpayTransport.createClient = () => ({
+    orders: {
+      create: async (args) => {
+        mockAmount = args.amount;
+        return {
+          id: "order_test_" + ++mockOrderSeq,
+          amount: args.amount,
+          currency: args.currency,
+        };
+      },
+    },
+    payments: {
+      fetch: async (paymentId) => ({
+        id: paymentId,
+        order_id: "order_test_" + mockOrderSeq,
+        currency: "INR",
+        amount: mockAmount,
+        status: "captured",
+        captured: true,
+        amount_refunded: 0,
+      }),
+    },
+  });
   const setupCode = randomUUID(),
     testPassword = randomUUID();
   const testEmail = "owner@example.test";
@@ -144,39 +172,25 @@ try {
   await owner.getByText("Online orders", { exact: true }).waitFor();
   assert.equal((await isolated.get("settings/store")).open, true);
   const signature = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-    .update("order_test|pay_test")
+    .update("order_test_1|pay_test_1")
     .digest("hex");
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = async (url, opts) => {
-    if (!String(url).startsWith("https://api.razorpay.com/"))
-      return origFetch(url, opts);
-    if (url.endsWith("/orders")) {
-      assert.equal(JSON.parse(opts.body).amount, 6900);
-      return Response.json({ id: "order_test" });
-    }
-    assert(url.endsWith("/payments/pay_test"));
-    return Response.json({
-      id: "pay_test",
-      order_id: "order_test",
-      currency: "INR",
-      amount: 6900,
-      status: "captured",
-      captured: true,
-      amount_refunded: 0,
-    });
-  };
-  const customer = await setup("/", 390);
-  try {
-    await customer.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
+  const customer = await setup("/", 390, async (p) => {
+    await p.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
       route.fulfill({
         contentType: "application/javascript",
-        body: `window.Razorpay=class { constructor(options){this.options=options} open(){
-         const opts=this.options;
-         if(document.querySelector("dialog[open]") || opts.order_id!=="order_test" || opts.amount!==6900) throw Error("Invalid checkout");
-         opts.handler({razorpay_payment_id:"pay_test",razorpay_order_id:"order_test",razorpay_signature:"${signature}"});
-      }}`,
+        body: `window.Razorpay=class {
+          constructor(options){this.options=options;this.events={}}
+          on(ev,cb){this.events[ev]=cb}
+          open(){
+            const opts=this.options;
+            if(document.querySelector("dialog[open]") || opts.order_id!=="order_test_1" || opts.amount!==6900) throw Error("Invalid checkout");
+            opts.handler({razorpay_payment_id:"pay_test_1",razorpay_order_id:"order_test_1",razorpay_signature:"${signature}"});
+          }
+        }`,
       }),
     );
+  });
+  try {
     await click(customer, "Add Bun Parotta · Veg Curry");
     await customer.locator(".cart-toggle").click();
     await click(customer, "Checkout");
@@ -192,10 +206,9 @@ try {
     assert.equal((await isolated.list("order_ids")).length, 2);
   } finally {
     await customer.close();
-    globalThis.fetch = origFetch;
   }
   console.log(
-    "Offline cash/UPI only, online Razorpay only, mobile layout and sequential receipts passed",
+    "Offline cash/UPI only, online Razorpay Standard Checkout only, mobile layout and sequential receipts passed",
   );
   await owner.close();
   delete process.env.LP_ADMIN_SETUP;
@@ -203,41 +216,27 @@ try {
   await db.tx(async (t) =>
     t.put("settings/store", { ...dbCfg, online: true }),
   );
-  let lastOrderAmount = 6900;
-  let rzpSeq = 0;
-  globalThis.fetch = async (url, opts) => {
-    if (!String(url).startsWith("https://api.razorpay.com/"))
-      return origFetch(url, opts);
-    if (url.endsWith("/orders")) {
-      lastOrderAmount = JSON.parse(opts.body).amount;
-      return Response.json({ id: "order_db_" + ++rzpSeq });
-    }
-    const payId = String(url).split("/").pop();
-    return Response.json({
-      id: payId,
-      order_id: "order_db_" + rzpSeq,
-      currency: "INR",
-      amount: lastOrderAmount,
-      status: "captured",
-      captured: true,
-      amount_refunded: 0,
-    });
-  };
   endpoint = api(db);
   console.log("Owner setup, sign-in, session persistence and sign-out passed");
-  const store = await setup("/", 390);
+  const store = await setup("/", 390, async (p) => {
+    await p.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `window.Razorpay=class {
+          constructor(options){this.options=options;this.events={}}
+          on(ev,cb){this.events[ev]=cb}
+          open(){
+            const opts=this.options;
+            if(window.__dismissRazorpay){ opts.modal?.ondismiss?.(); return; }
+            if(window.__failRazorpay){ this.events["payment.failed"]?.({error:{description:"Card declined"}}); return; }
+            opts.handler({razorpay_payment_id:"pay_db_" + opts.order_id,razorpay_order_id:opts.order_id,razorpay_signature:""});
+          }
+        }`,
+      }),
+    );
+  });
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
-  await store.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
-    route.fulfill({
-      contentType: "application/javascript",
-      body: `window.Razorpay=class { constructor(options){this.options=options} open(){
-        const opts=this.options;
-        if(window.__dismissRazorpay){ opts.modal?.ondismiss?.(); return; }
-        opts.handler({razorpay_payment_id:"pay_db_" + opts.order_id,razorpay_order_id:opts.order_id,razorpay_signature:""});
-      }}`,
-    }),
-  );
   await store.locator(".card").first().waitFor();
   const checkStall = async (section) => {
     assert.equal(
@@ -251,9 +250,24 @@ try {
   };
   assert.equal(
     await store.locator(".topbar .brand").innerText(),
-    "LIVE PAROTO",
+    "LIVE PAROTTA",
   );
   await checkStall(store.locator(".hero"));
+  const heroTitle = store.locator(".hero .stall-name h1");
+  const heroBoxA = await heroTitle.boundingBox();
+  const heroFont = await heroTitle.evaluate((el) =>
+    parseFloat(getComputedStyle(el).fontSize),
+  );
+  assert(heroFont >= 40, `Expected big Oru Parotta title, got ${heroFont}px`);
+  await store.waitForTimeout(350);
+  const heroBoxB = await heroTitle.boundingBox();
+  assert(
+    heroBoxA &&
+      heroBoxB &&
+      (Math.abs(heroBoxA.x - heroBoxB.x) > 0.2 ||
+        Math.abs(heroBoxA.y - heroBoxB.y) > 0.2),
+    "Expected Oru Parotta title to be moving",
+  );
   assert.equal(
     await store.locator(".hero .roman-tagline").innerText(),
     "Parotta anta idhee ra",
@@ -285,15 +299,22 @@ try {
     await store.locator("#menu").innerText(),
     /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|Sides|\d+ available/i,
   );
+  await store.locator(".hero-tag").getByText("Explore different types of Parotta").waitFor();
   assert.deepEqual(await store.locator(".card h3").allTextContents(), [
     "Bun Parotta",
     "Killi Parotta",
     "Kuthu Parotta",
-    "Nool Poratta",
+    "Nool Parotta",
+    "Gopi Parotta",
+    "Formal Parotta",
   ]);
   assert.deepEqual(
     await store.locator(".curry-choice .price").allTextContents(),
     ["₹69", "₹79", "₹199", "₹199", "₹149", "₹149", "₹129", "₹129"],
+  );
+  assert.deepEqual(
+    await store.locator(".card-body > .row .price").allTextContents(),
+    ["₹89", "₹89"],
   );
   const vegSwitch = store.getByRole("switch", { name: "Veg only" });
   await vegSwitch.click();
@@ -336,38 +357,42 @@ try {
   );
   await input(store, "name", "Demo Customer");
   await input(store, "mobile", "9000000000");
-  await store.route("**/api/stall", async (route) => {
+  await store.route("**/api/create-order", async (route) => {
+    const response = await route.fetch();
+    const opts = await response.json();
+    const sig = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(opts.order_id + "|pay_db_" + opts.order_id)
+      .digest("hex");
+    await store.evaluate((s) => {
+      window.__sig = s;
+    }, sig);
+    return route.fulfill({ json: opts });
+  });
+  await store.route("**/api/verify-payment", async (route) => {
     const req = route.request().postDataJSON();
-    if (req?.action === "gateway") {
-      const response = await route.fetch();
-      const opts = await response.json();
-      const sig = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-        .update(opts.order_id + "|pay_db_" + opts.order_id)
-        .digest("hex");
-      await store.evaluate((s) => {
-        window.__sig = s;
-      }, sig);
-      return route.fulfill({ json: opts });
-    }
-    if (req?.action === "verify") {
-      const sig = await store.evaluate(() => window.__sig);
-      return route.continue({
-        postData: JSON.stringify({ ...req, razorpay_signature: sig }),
-      });
-    }
-    return route.continue();
+    const sig = await store.evaluate(() => window.__sig);
+    return route.continue({
+      postData: JSON.stringify({ ...req, razorpay_signature: sig }),
+    });
   });
   await store.evaluate(() => {
     window.__dismissRazorpay = true;
   });
   await store.locator("dialog .primary").click();
   await store.getByText("Pay ₹69 with Razorpay").waitFor();
+  await store.getByText("Payment cancelled. You can retry payment below.").waitFor();
   const pending = await store.locator(".receipt h3").innerText();
   await checkStall(store.locator(".receipt"));
   assert.equal(pending, "PAY-0001");
   assert.equal(await store.locator(".receipt .qr").count(), 0);
   await store.evaluate(() => {
     window.__dismissRazorpay = false;
+    window.__failRazorpay = true;
+  });
+  await click(store, "Pay ₹69 with Razorpay");
+  await store.getByText("Card declined").waitFor();
+  await store.evaluate(() => {
+    window.__failRazorpay = false;
   });
   await click(store, "Pay ₹69 with Razorpay");
   await store.getByText("Order ID", { exact: true }).waitFor();
@@ -546,15 +571,18 @@ try {
   // Load the released numbers before the next walk-in, independent of polling.
   await admin.reload();
   await click(admin, "Live orders");
-  await click(admin, "+ Walk-in order");
+  await admin.getByRole("tablist", { name: "Live order views" }).waitFor();
+  await click(admin, "Offline orders");
   await click(admin, "Add Bun Parotta · Veg Curry");
-  await click(admin, "Review cart");
-  await click(admin, "Add one Lucky Dip Token");
+  await click(admin, "Tokens");
+  await click(admin, "1314");
+  await click(admin, "Review cart · ₹119");
   await click(admin, "Checkout");
   await admin.getByText("Lucky Dip Token · #1314", { exact: true }).waitFor();
   await admin.getByText("Place order · ₹119", { exact: true }).waitFor();
   await click(admin, "Back to cart");
   await click(admin, "Remove one Lucky Dip Token");
+  await click(admin, "Remove one Bun Parotta · Veg Curry");
   await click(admin, "Close");
   await click(admin, "Close");
   await click(admin, "Lucky Dip Tokens");
@@ -612,13 +640,27 @@ try {
     .locator(".partner-row")
     .filter({ hasText: "Partner A" });
   await partnerA.getByText("75.00% share").waitFor();
+  await partnerA.getByRole("button", { name: "Edit", exact: true }).click();
+  await input(admin, "name", "Partner Alpha");
+  await click(admin, "Save partner");
+  await admin.locator(".partner-row").filter({ hasText: "Partner Alpha" }).waitFor();
+  await admin
+    .locator(".partner-row")
+    .filter({ hasText: "Partner Alpha" })
+    .getByRole("button", { name: "Edit", exact: true })
+    .click();
+  await input(admin, "name", "Partner A");
+  await click(admin, "Save partner");
+  await partnerA.getByText("75.00% share").waitFor();
   await click(admin, "Expenses");
+  await input(admin, "category", "Packaging Tape");
   await admin
     .locator('select[name="partnerId"]')
     .selectOption({ label: "Partner A" });
   await input(admin, "amount", "2.50");
   await input(admin, "note", "Test packaging");
   await click(admin, "Record expense");
+  await admin.getByText("Packaging Tape").last().waitFor();
   await admin.getByText("Test packaging").last().waitFor();
   await admin.getByText("Paid by Partner A").waitFor();
   await click(admin, "Share management");
@@ -661,6 +703,7 @@ try {
     "Menu photos, stock, prices, expenses, net profit and mobile settings passed",
   );
 } finally {
+  razorpayTransport.createClient = origCreateClient;
   globalThis.fetch = initialFetch;
   delete process.env.RAZORPAY_KEY_SECRET;
   delete process.env.RAZORPAY_KEY_ID;

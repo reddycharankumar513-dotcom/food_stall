@@ -13,7 +13,11 @@ import {
 } from "../server/orders.js";
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
-import { gateway, matches } from "../server/razorpay.js";
+import {
+  gateway,
+  matches,
+  razorpayTransport,
+} from "../server/razorpay.js";
 import { emptyCampaign, tokenNumbers, type Staff } from "../src/model.js";
 const admin: Staff = {
   email: "staff@example.test",
@@ -45,6 +49,7 @@ const checkout = (key: string) => ({
 const onlineCheckout = (key: string) => ({
   ...checkout(key),
   method: "online",
+  reference: "",
   walkIn: false,
 });
 const setup = async () => {
@@ -62,7 +67,7 @@ const purchase = (tokens: number[]) => ({
   tokens,
   total: tokens.length * 5000,
 });
-test("all four dishes offer both curries with independent prices and stock", async () => {
+test("all dishes offer independent prices, stock, and veg-only choices", async () => {
   const db = memory();
   await seedDemo(db);
   const data = await catalog(db);
@@ -77,23 +82,27 @@ test("all four dishes offer both curries with independent prices and stock", asy
       ["Killi Parotta", false, 19900],
       ["Kuthu Parotta", true, 14900],
       ["Kuthu Parotta", false, 14900],
-      ["Nool Poratta", true, 12900],
-      ["Nool Poratta", false, 12900],
+      ["Nool Parotta", true, 12900],
+      ["Nool Parotta", false, 12900],
+      ["Gopi Parotta", true, 8900],
+      ["Formal Parotta", true, 8900],
     ],
   );
-  assert.equal(new Set(dishes.map((i) => i.id)).size, 8);
+  assert.equal(new Set(dishes.map((i) => i.id)).size, 10);
   const items = dishes.map((i) => ({ id: i.id, qty: 1 }));
   await assert.rejects(
     reserve(db, { ...basket(), items: [items[1]] }, now),
     /Prices changed/,
   );
-  const hold = await reserve(db, { ...basket(), items, total: 110200 }, now, cashier);
+  const hold = await reserve(db, { ...basket(), items, total: 128000 }, now, cashier);
   const order = await place(db, checkout(hold.id), now, cashier);
   await updateOrder(db, { id: order.id, op: "approve" }, now, admin);
   const kitchen = (await board(db, chef)).orders[0];
   assert.deepEqual(
     kitchen.lines.map((l) => l.name),
-    dishes.map((i) => i.name + (i.veg ? " · Veg Curry" : " · Non-Veg Curry")),
+    dishes.map((i) =>
+      i.curry ? i.name + (i.veg ? " · Veg Curry" : " · Non-Veg Curry") : i.name,
+    ),
   );
   const first = dishes[0];
   await manage(
@@ -136,7 +145,7 @@ test("previous demo menu is hidden once, preserving the extra, receipts and sett
   });
   await seedDemo(db);
   const data = await catalog(db);
-  assert.equal(data.items.filter((i) => !i.addon).length, 8);
+  assert.equal(data.items.filter((i) => !i.addon).length, 10);
   assert.equal(data.items.find((i) => i.addon)?.price, 2500);
   assert.equal(data.tokenSales.limit, 7);
   assert.deepEqual(await db.get("receipts/sample"), { order: "LP-0001" });
@@ -779,7 +788,7 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
     /Enable Cash at stall or UPI QR/,
   );
 
-  // Online orders accept ONLY Razorpay; cash and UPI are rejected.
+  // Online orders accept ONLY Razorpay; cash and offline UPI are rejected.
   const first = await reserve(db, basket(), now);
   await assert.rejects(
     place(db, { ...onlineCheckout(first.id), method: "cash" }, now),
@@ -861,31 +870,42 @@ test("staff can reconcile an online Razorpay payment idempotently, and callbacks
   }
   await assert.rejects(gateway(db, "gateway", { id: o.id }), /Invalid order/);
   await assert.rejects(gateway(db, "verify", { id: o.id }), /Invalid order/);
-  const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
-    if (url.endsWith("/orders")) return Response.json({ id: "order_mock" });
-    assert(url.endsWith("/orders/order_mock/payments"));
-    return Response.json({
-      items: [
-        {
-          id: "pay_mock",
-          order_id: "order_mock",
-          currency: "INR",
-          amount: h.total,
-          status: "captured",
-          captured: true,
-          amount_refunded: 0,
-        },
-      ],
-    });
-  });
+  let createCalls = 0;
+  t.mock.method(razorpayTransport, "createClient", () => ({
+    orders: {
+      create: async (args: { amount: number; currency: string; receipt: string }) => {
+        createCalls++;
+        assert.equal(args.amount, h.total);
+        return { id: "order_mock", amount: args.amount, currency: args.currency };
+      },
+      fetchPayments: async (orderId: string) => {
+        assert.equal(orderId, "order_mock");
+        return {
+          items: [
+            {
+              id: "pay_mock",
+              order_id: "order_mock",
+              currency: "INR",
+              amount: h.total,
+              status: "captured",
+              captured: true,
+              amount_refunded: 0,
+            },
+          ],
+        };
+      },
+    },
+    payments: { fetch: async () => ({}) },
+  }) as never);
   const start = () => gateway(db, "gateway", req);
   assert.deepEqual(await start(), {
     key: "mock",
     order_id: "order_mock",
     amount: h.total,
+    currency: "INR",
   });
   await start();
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(createCalls, 1);
   await assert.rejects(
     gateway(db, "verify", {
       ...req,
@@ -924,19 +944,31 @@ test("online payment callbacks issue one ID only after verified capture", async 
     updateOrder(db, { id: o.id, op: "approve" }, now, admin),
   );
   let captured = false;
-  const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
-    if (url.endsWith("/orders")) return Response.json({ id: "order_mock" });
-    assert(url.endsWith("/payments/pay_mock"));
-    return Response.json({
-      id: "pay_mock",
-      order_id: "order_mock",
-      currency: "INR",
-      amount: hold.total,
-      status: captured ? "captured" : "authorized",
-      captured,
-      amount_refunded: 0,
-    });
-  });
+  let fetchCalls = 0;
+  t.mock.method(razorpayTransport, "createClient", () => ({
+    orders: {
+      create: async (args: { amount: number; currency: string }) => ({
+        id: "order_mock",
+        amount: args.amount,
+        currency: args.currency,
+      }),
+    },
+    payments: {
+      fetch: async (paymentId: string) => {
+        fetchCalls++;
+        assert.equal(paymentId, "pay_mock");
+        return {
+          id: "pay_mock",
+          order_id: "order_mock",
+          currency: "INR",
+          amount: hold.total,
+          status: captured ? "captured" : "authorized",
+          captured,
+          amount_refunded: 0,
+        };
+      },
+    },
+  }) as never);
   const request = { id: o.id, key: hold.id };
   await gateway(db, "gateway", request);
   const callback = {
@@ -954,9 +986,9 @@ test("online payment callbacks issue one ID only after verified capture", async 
   assert("orderId" in first);
   assert.equal(first.orderId, "LP-0001");
   assert.deepEqual(retry, first);
-  const calls = fetch.mock.callCount();
+  const calls = fetchCalls;
   assert.deepEqual(await verify(), first);
-  assert.equal(fetch.mock.callCount(), calls);
+  assert.equal(fetchCalls, calls);
   await assert.rejects(
     gateway(db, "verify", { ...callback, razorpay_signature: "0".repeat(64) }),
     /Invalid payment signature/,
@@ -979,24 +1011,23 @@ test("Razorpay strips accidental quotes in keys and surfaces actionable API erro
   const hold = await reserve(db, basket(), now);
   const o = await place(db, onlineCheckout(hold.id), now);
   const log = t.mock.method(console, "error", () => {});
-  let status = 401;
-  let body: object = {
+  let sdkError = {
+    statusCode: 401,
     error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" },
   };
-  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => {
-    const auth = (init?.headers as Record<string, string>).Authorization;
-    assert.equal(
-      auth,
-      "Basic " + Buffer.from("rzp_live_mock:secret_mock").toString("base64"),
-    );
-    return Response.json(body, { status });
-  });
+  t.mock.method(razorpayTransport, "createClient", () => ({
+    orders: {
+      create: async () => {
+        throw sdkError;
+      },
+    },
+  }) as never);
   await assert.rejects(
     gateway(db, "gateway", { id: o.id, key: hold.id }),
     /Razorpay authentication failed/,
   );
-  status = 400;
-  body = {
+  sdkError = {
+    statusCode: 400,
     error: {
       code: "BAD_REQUEST_ERROR",
       description: "Account is not activated yet",

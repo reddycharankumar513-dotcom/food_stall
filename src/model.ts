@@ -44,8 +44,10 @@ export type Item = {
 };
 export const curryLabel = (item: Pick<Item, "veg">) =>
   item.veg ? "Veg Curry" : "Non-Veg Curry";
-export const itemLabel = (item: Pick<Item, "name" | "veg" | "curry">) =>
-  item.curry ? item.name + " · " + curryLabel(item) : item.name;
+export const itemLabel = (item: Pick<Item, "name" | "veg" | "curry">) => {
+  const name = item.name === "Nool Poratta" ? "Nool Parotta" : item.name;
+  return item.curry ? name + " · " + curryLabel(item) : name;
+};
 export type Config = {
   logo: string;
   location: string;

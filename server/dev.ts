@@ -50,7 +50,13 @@ server.on("request", (req, res) => {
     res.writeHead(403).end();
     return;
   }
-  if (req.url?.split("?")[0] === "/api/stall") void endpoint(req, res);
+  const path = req.url?.split("?")[0];
+  if (
+    path === "/api/stall" ||
+    path === "/api/create-order" ||
+    path === "/api/verify-payment"
+  )
+    void endpoint(req, res);
   else ui(req, res);
 });
 server.listen(port, "127.0.0.1", () =>

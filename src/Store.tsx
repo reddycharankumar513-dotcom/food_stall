@@ -107,8 +107,8 @@ function Hero({
         transition={{ duration: 0.45 }}
       >
         <div className="hero-tag">
-          <Flame size={17} strokeWidth={2.4} fill="currentColor" /> Hot Parotta.
-          Fresh Taste.
+          <Flame size={17} strokeWidth={2.4} fill="currentColor" /> Explore
+          different types of Parotta
         </div>
         <StallName hero />
         <button onClick={go} className="dark">
@@ -557,7 +557,7 @@ export default function Store() {
             </b>
             <p>
               <MapPin />
-              {s.location || "Pickup at LIVE PAROTO"}
+              {s.location || "Pickup at LIVE PAROTTA"}
             </p>
             {s.hours && (
               <p>

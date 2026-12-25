@@ -450,7 +450,7 @@ export function Checkout({
     "upi://pay?" +
     new URLSearchParams({
       pa: s.upiId,
-      pn: "LIVE PAROTO",
+      pn: "LIVE PAROTTA",
       am: (hold.total / 100).toFixed(2),
       cu: "INR",
     }).toString();
@@ -546,7 +546,7 @@ export function Checkout({
             <div className="qr">
               {data.demo ? (
                 <>
-                  <QRCodeSVG value="LIVE PAROTO DEMO - DO NOT PAY" />
+                  <QRCodeSVG value="LIVE PAROTTA DEMO - DO NOT PAY" />
                   <strong>Demo only · Do not send money</strong>
                 </>
               ) : s.qr ? (
@@ -720,13 +720,39 @@ export function Receipt({
     </div>
   );
 }
+async function postJson<T = unknown>(url: string, body: object): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25000),
+  });
+  const unavailable =
+    "The stall service is temporarily unavailable. Please try again.";
+  const result = await response.json().catch(() => {
+    throw Error(unavailable);
+  });
+  if (!response.ok)
+    throw Error(typeof result?.error === "string" ? result.error : unavailable);
+  return result;
+}
 export async function payRazorpay(current: Recent | { id: string }) {
   const counter = !("key" in current);
-  const options = await api<object>(
-    counter ? "counterGateway" : "gateway",
-    current,
-  );
-  type Widget = new (opts: object) => { open: () => void };
+  const options = counter
+    ? await api<{ order_id: string; amount: number; currency?: string; key?: string }>(
+        "counterGateway",
+        current,
+      )
+    : await postJson<{
+        order_id: string;
+        amount: number;
+        currency?: string;
+        key?: string;
+      }>("/api/create-order", current);
+  type Widget = new (opts: object) => {
+    open: () => void;
+    on?: (event: string, cb: (res: { error?: { description?: string } }) => void) => void;
+  };
   const w = window as Window & { Razorpay?: Widget };
   if (!w.Razorpay)
     await new Promise<void>((resolve, reject) => {
@@ -737,36 +763,58 @@ export async function payRazorpay(current: Recent | { id: string }) {
       document.head.appendChild(tag);
     });
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
     let verifying = false;
-    new w.Razorpay!({
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve();
+    };
+    const rzp = new w.Razorpay!({
       ...options,
-      currency: "INR",
-      name: "LIVE PAROTO",
+      key: import.meta.env.VITE_RAZORPAY_KEY_ID || options.key,
+      currency: options.currency || "INR",
+      name: "LIVE PAROTTA",
       modal: {
         ondismiss: () => {
-          if (!verifying) resolve();
+          if (!verifying)
+            finish(Error("Payment cancelled. You can retry payment below."));
         },
       },
       handler: async (response: object) => {
         if (verifying) return;
         verifying = true;
         try {
-          await api(counter ? "counterVerify" : "verify", {
-            ...response,
-            ...current,
-          });
-          resolve();
-        } catch {
-          reject(
-            Error(
-              counter
-                ? "Use Check Razorpay before collecting another payment."
-                : "Ask staff to check Razorpay before retrying payment.",
-            ),
+          if (counter) {
+            await api("counterVerify", { ...response, ...current });
+          } else {
+            await postJson("/api/verify-payment", { ...response, ...current });
+          }
+          finish();
+        } catch (err) {
+          finish(
+            err instanceof Error
+              ? err
+              : Error(
+                  counter
+                    ? "Use Check Razorpay before collecting another payment."
+                    : "Ask staff to check Razorpay before retrying payment.",
+                ),
           );
         }
       },
-    }).open();
+    });
+    rzp.on?.("payment.failed", (resp) => {
+      if (!verifying)
+        finish(
+          Error(
+            resp?.error?.description ||
+              "Payment failed. Please try again or use another method.",
+          ),
+        );
+    });
+    rzp.open();
   });
 }
 export function Track({

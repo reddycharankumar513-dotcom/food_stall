@@ -1,13 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { ArrowDownToLine, Plus, Wallet } from "lucide-react";
+import { ArrowDownToLine, Pencil, Plus, Wallet } from "lucide-react";
 import { api, csv, useTask } from "./client";
 import { money, when, type PartnerEntry } from "./model";
 import { shareSummary, entryLabels } from "./partnerLedger";
 import { Modal, Field, Notice } from "./ui";
 import type { PanelProps } from "./Staff";
 
-type Kind = PartnerEntry["kind"] | "partner";
-type Editor = { kind: Kind; partnerId?: string; key: string };
+type Kind = PartnerEntry["kind"] | "partner" | "editPartner" | "editEntry";
+type Editor = {
+  kind: Kind;
+  partnerId?: string;
+  entry?: PartnerEntry;
+  name?: string;
+  key: string;
+};
 const inr = (amount: number) => (amount / 100).toFixed(2);
 export default function Shares({ data, refresh }: PanelProps) {
   const { busy, run, error, fail } = useTask();
@@ -22,20 +28,36 @@ export default function Shares({ data, refresh }: PanelProps) {
   );
   const { rows, invested, profit, paid, due } = summary;
   const selected = rows.find((p) => p.id === editor?.partnerId);
+  const capKind =
+    editor?.kind === "editEntry" ? editor.entry?.kind : editor?.kind;
   const cap =
-    editor?.kind === "payout"
-      ? selected?.payable
-      : editor?.kind === "reimbursement"
-        ? selected?.due
+    capKind === "payout"
+      ? (selected?.payable ?? 0) +
+        (editor?.kind === "editEntry" ? (editor.entry?.amount ?? 0) : 0)
+      : capKind === "reimbursement"
+        ? (selected?.due ?? 0) +
+          (editor?.kind === "editEntry" ? (editor.entry?.amount ?? 0) : 0)
         : undefined;
-  const open = (kind: Kind, partnerId?: string) => {
+  const open = (
+    kind: Kind,
+    partnerId?: string,
+    extra?: { entry?: PartnerEntry; name?: string },
+  ) => {
     setMessage("");
     fail("");
-    setEditor({ kind, partnerId, key: crypto.randomUUID() });
+    setEditor({ kind, partnerId, ...extra, key: crypto.randomUUID() });
   };
   const records = [
-    ...data.partnerEntries.map((e) => ({ ...e, label: entryLabels[e.kind] })),
-    ...data.expenses.map((e) => ({ ...e, label: "Expense · " + e.category })),
+    ...data.partnerEntries.map((e) => ({
+      ...e,
+      label: entryLabels[e.kind],
+      editableEntry: e as PartnerEntry | undefined,
+    })),
+    ...data.expenses.map((e) => ({
+      ...e,
+      label: "Expense · " + e.category,
+      editableEntry: undefined as PartnerEntry | undefined,
+    })),
   ]
     .filter((e) => !filter || filter === e.partnerId)
     .sort((a, b) => b.created - a.created);
@@ -46,17 +68,29 @@ export default function Shares({ data, refresh }: PanelProps) {
     const fields = Object.fromEntries(new FormData(e.currentTarget));
     const amount = Math.round(Number(fields.amount) * 100);
     void run(async () => {
-      await api(editor.kind === "partner" ? "partner" : "partnerEntry", {
-        ...fields,
-        ...editor,
-        amount,
-      });
+      if (editor.kind === "editPartner") {
+        await api("editPartner", { id: editor.partnerId, name: fields.name });
+        setMessage("Partner updated");
+      } else if (editor.kind === "editEntry" && editor.entry) {
+        await api("editPartnerEntry", {
+          id: editor.entry.id,
+          amount,
+          note: fields.note,
+        });
+        setMessage(entryLabels[editor.entry.kind] + " updated");
+      } else {
+        await api(editor.kind === "partner" ? "partner" : "partnerEntry", {
+          ...fields,
+          ...editor,
+          amount,
+        });
+        setMessage(
+          editor.kind === "partner"
+            ? "Partner added"
+            : entryLabels[editor.kind as PartnerEntry["kind"]] + " recorded",
+        );
+      }
       setEditor(undefined);
-      setMessage(
-        editor.kind === "partner"
-          ? "Partner added"
-          : entryLabels[editor.kind] + " recorded",
-      );
       await refresh();
     });
   }
@@ -181,6 +215,13 @@ export default function Shares({ data, refresh }: PanelProps) {
             <div className="toolbar">
               <button
                 className="secondary"
+                onClick={() => open("editPartner", p.id, { name: p.name })}
+              >
+                <Pencil size={15} />
+                Edit
+              </button>
+              <button
+                className="secondary"
                 onClick={() => open("investment", p.id)}
               >
                 Add investment
@@ -261,22 +302,44 @@ export default function Shares({ data, refresh }: PanelProps) {
             <span>{r.label}</span>
             <span className="grow">{r.note}</span>
             <b>{money(r.amount)}</b>
+            {r.editableEntry && (
+              <button
+                className="secondary"
+                onClick={() =>
+                  open("editEntry", r.partnerId, { entry: r.editableEntry })
+                }
+              >
+                <Pencil size={14} />
+                Edit
+              </button>
+            )}
           </div>
         ))}
       </section>
       {editor && (
         <Modal
           title={
-            editor.kind === "partner" ? "Add partner" : entryLabels[editor.kind]
+            editor.kind === "partner"
+              ? "Add partner"
+              : editor.kind === "editPartner"
+                ? "Edit partner"
+                : editor.kind === "editEntry" && editor.entry
+                  ? "Edit " + entryLabels[editor.entry.kind].toLowerCase()
+                  : entryLabels[editor.kind as PartnerEntry["kind"]]
           }
           close={() => {
             if (!busy) setEditor(undefined);
           }}
         >
-          <form className="stack" onSubmit={save}>
-            {editor.kind === "partner" ? (
+          <form className="stack" key={editor.key} onSubmit={save}>
+            {editor.kind === "partner" || editor.kind === "editPartner" ? (
               <Field label="Partner name">
-                <input name="name" required maxLength={70} />
+                <input
+                  name="name"
+                  defaultValue={editor.name ?? ""}
+                  required
+                  maxLength={70}
+                />
               </Field>
             ) : (
               <b>{selected?.name}</b>
@@ -286,31 +349,44 @@ export default function Shares({ data, refresh }: PanelProps) {
                 Available · {money(cap)}. Record only money already paid.
               </p>
             )}
-            <Field
-              label={
-                editor.kind === "partner"
-                  ? "Opening investment (₹)"
-                  : "Amount (₹)"
-              }
-            >
-              <input
-                name="amount"
-                type="number"
-                inputMode="decimal"
-                min={editor.kind === "partner" ? 0 : 0.01}
-                step="0.01"
-                max={Math.min(1000000, (cap ?? 100000000) / 100)}
-                required
-              />
-            </Field>
-            {editor.kind !== "partner" && (
+            {editor.kind !== "editPartner" && (
+              <Field
+                label={
+                  editor.kind === "partner"
+                    ? "Opening investment (₹)"
+                    : "Amount (₹)"
+                }
+              >
+                <input
+                  name="amount"
+                  type="number"
+                  inputMode="decimal"
+                  defaultValue={
+                    editor.kind === "editEntry" && editor.entry
+                      ? inr(editor.entry.amount)
+                      : ""
+                  }
+                  min={editor.kind === "partner" ? 0 : 0.01}
+                  step="0.01"
+                  max={Math.min(1000000, (cap ?? 100000000) / 100)}
+                  required
+                />
+              </Field>
+            )}
+            {editor.kind !== "partner" && editor.kind !== "editPartner" && (
               <Field label="Details">
-                <input name="note" maxLength={140} />
+                <input
+                  name="note"
+                  defaultValue={editor.entry?.note ?? ""}
+                  maxLength={140}
+                />
               </Field>
             )}
             <Notice error={error} />
             <button className="primary" disabled={busy}>
-              {editor.kind === "partner" ? "Save partner" : "Save entry"}
+              {editor.kind === "partner" || editor.kind === "editPartner"
+                ? "Save partner"
+                : "Save entry"}
             </button>
           </form>
         </Modal>

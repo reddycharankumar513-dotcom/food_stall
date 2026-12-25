@@ -58,7 +58,7 @@ export default function Reports({ data, page, refresh }: PanelProps) {
   });
   function download() {
     csv(page, [
-      ["LIVE PAROTO", page, group, start || "Beginning", end || "Present"],
+      ["LIVE PAROTTA", page, group, start || "Beginning", end || "Present"],
       ...metrics,
       [],
       [

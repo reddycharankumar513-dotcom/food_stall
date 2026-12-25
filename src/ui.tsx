@@ -7,7 +7,7 @@ export function Brand({ logo }: { logo?: string }) {
     <a className="brand" href="/">
       <img alt="" src={logo || "/mark.svg"} />
       <span>
-        LIVE <em>PAROTO</em>
+        LIVE <em>PAROTTA</em>
       </span>
     </a>
   );

@@ -4,7 +4,6 @@ import {
   categories,
   receiptNumber,
   itemLabel,
-  expenseTypes,
   tokenNumbers,
   tokenPrice,
   tokenTitle,
@@ -271,7 +270,7 @@ function Website({
         Save settings
       </button>
       <div className="qr">
-        <h3>LIVE PAROTO</h3>
+        <h3>LIVE PAROTTA</h3>
         <StallName />
         <QRCodeSVG value={location.origin} size={222} level="M" />
         <p>{location.origin}</p>
@@ -726,11 +725,12 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             }}
           >
             <Field label="Category">
-              <select name="category">
-                {expenseTypes.map((type) => (
-                  <option key={type}>{type}</option>
-                ))}
-              </select>
+              <input
+                name="category"
+                required
+                maxLength={60}
+                placeholder="Type expense category"
+              />
             </Field>
             <NumberInput label="Amount (₹)" name="amount" min={0.01} decimal />
             <Field label="Paid by">

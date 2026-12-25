@@ -74,11 +74,15 @@ function play(ctx: AudioContext) {
 }
 export default function Operations({ data, page, refresh }: PanelProps) {
   const kitchen = page === "Kitchen";
+  const live = page === "Live orders";
   const offline = page === "Offline orders";
   const payments = page === "Payments";
   const [method, setMethod] = useState("");
   const [search, set] = useState("");
   const [filter, choose] = useState("");
+  const [liveTab, setLiveTab] = useState<
+    "Active" | "Pending" | "Kitchen" | "Ready" | "Done" | "All"
+  >("Active");
   const [cart, count] = useState<Basket>({});
   const selection = useState<number[]>([]);
   const [modal, open] = useState("");
@@ -114,6 +118,19 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   }, [kitchen, sound, active]);
   const query = search.trim().toLowerCase();
   const reference = normalizeReference(query);
+  const liveTabs = {
+    Active: (o: Order) =>
+      ["Pending payment", "Confirmed", "Preparing", "Ready for pickup"].includes(
+        o.stage,
+      ),
+    Pending: (o: Order) => o.stage === "Pending payment",
+    Kitchen: (o: Order) =>
+      o.stage === "Confirmed" || o.stage === "Preparing",
+    Ready: (o: Order) => o.stage === "Ready for pickup",
+    Done: (o: Order) =>
+      o.stage === "Completed" || o.stage === "Cancelled",
+    All: () => true,
+  } as const;
   const orders = (
     kitchen ? [...active].reverse() : offline ? walkIns : data.orders
   ).filter(
@@ -136,7 +153,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         )
           .toLowerCase()
           .includes(query)) &&
-      (!filter || o.stage === filter || o.payment === filter),
+      (live ? liveTabs[liveTab](o) : !filter || o.stage === filter || o.payment === filter),
   );
   const selectedOrder = data.orders.find((o) => o.id === selected);
   const close = () => {
@@ -153,7 +170,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           op === "approve"
             ? "Confirm you verified the transfer in the merchant account or received cash for "
             : op === "refund"
-              ? "Confirm you already returned the full payment outside LIVE PAROTO for "
+              ? "Confirm you already returned the full payment outside LIVE PAROTTA for "
               : "Cancel this order and release its stock for ";
         const order = data.orders.find((o) => o.id === id);
         if (!window.confirm(prompt + (order ? receiptNumber(order) : id) + "?"))
@@ -306,6 +323,20 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           }
         />
       )}
+      {live && (
+        <div className="categories" role="tablist" aria-label="Live order views">
+          {(Object.keys(liveTabs) as (keyof typeof liveTabs)[]).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              aria-pressed={liveTab === tab}
+              onClick={() => setLiveTab(tab)}
+            >
+              {tab} ({data.orders.filter(liveTabs[tab]).length})
+            </button>
+          ))}
+        </div>
+      )}
       <div className="toolbar">
         <input
           className="control"
@@ -315,22 +346,24 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           value={search}
           onChange={(e) => set(e.target.value)}
         />
-        <select
-          aria-label="Filter orders"
-          className="control"
-          value={filter}
-          onChange={(e) => choose(e.target.value)}
-        >
-          <option value="">All statuses</option>
-          {(payments
-            ? ["Pending", "Under verification", "Paid", "Failed", "Refunded"]
-            : kitchen
-              ? stages.slice(1, 4)
-              : stages
-          ).map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        {!live && (
+          <select
+            aria-label="Filter orders"
+            className="control"
+            value={filter}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">All statuses</option>
+            {(payments
+              ? ["Pending", "Under verification", "Paid", "Failed", "Refunded"]
+              : kitchen
+                ? stages.slice(1, 4)
+                : stages
+            ).map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        )}
         {(payments || offline) && (
           <select
             aria-label="Payment method"
@@ -361,29 +394,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             {sound ? <Volume2 /> : <VolumeX />}Sound {sound ? "on" : "off"}
           </button>
         ) : (
-          <>
-            {!offline && (
-              <button
-                className="primary"
-                disabled={!data.config.offlineOpen}
-                onClick={() => open("new")}
-              >
-                + Walk-in order
-              </button>
-            )}
-            {!offline && (
-              <button
-                className="secondary"
-                disabled={!data.config.offlineOpen}
-                onClick={() => open("tokens")}
-              >
-                Sell {tokenTitle}
-              </button>
-            )}
-            <button className="secondary" onClick={() => exportOrders(orders)}>
-              Export CSV
-            </button>
-          </>
+          <button className="secondary" onClick={() => exportOrders(orders)}>
+            Export CSV
+          </button>
         )}
       </div>
       {!modal && <Notice error={error} />}

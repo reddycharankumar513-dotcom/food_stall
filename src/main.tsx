@@ -10,7 +10,7 @@ const Staff = lazy(() => import("./Staff"));
 const path = location.pathname;
 createRoot(document.getElementById("root")!).render(
   <MotionConfig reducedMotion="user">
-    <Suspense fallback={<p className="loading">Loading LIVE PAROTO…</p>}>
+    <Suspense fallback={<p className="loading">Loading LIVE PAROTTA…</p>}>
       {/^\/(admin|kitchen)\/?$/.test(path) ? (
         <Staff kitchen={path.startsWith("/kitchen")} />
       ) : (

@@ -114,7 +114,7 @@ test(
         code: "42501",
       });
       const fresh = await postgresStore(restricted, "prisma");
-      assert.equal((await catalog(fresh)).items.length, 9);
+      assert.equal((await catalog(fresh)).items.length, 11);
       assert.equal(
         (
           await restricted.query(

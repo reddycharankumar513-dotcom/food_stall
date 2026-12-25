@@ -1,9 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import Razorpay from "razorpay";
 import type { Db } from "./store.js";
 import type { Order, Staff } from "../src/model.js";
 import { check, Problem, updateOrder } from "./orders.js";
 import * as v from "./validation.js";
 import { gatewayEnabled, razorpayKeys } from "./paymentConfig.js";
+
 type Payment = {
   id: string;
   order_id: string;
@@ -13,53 +15,115 @@ type Payment = {
   captured: boolean;
   amount_refunded: number;
 };
-async function request(path: string, data?: object) {
-  const { keyId, keySecret } = razorpayKeys();
-  const auth = Buffer.from(keyId + ":" + keySecret).toString("base64");
-  let res: Response;
-  try {
-    res = await fetch("https://api.razorpay.com/v1/" + path, {
-      method: data ? "POST" : "GET",
-      headers: {
-        Authorization: "Basic " + auth,
-        "Content-Type": "application/json",
-      },
-      ...(data !== undefined && { body: JSON.stringify(data) }),
-      signal: AbortSignal.timeout(12000),
-    });
-  } catch {
-    throw new Problem(
-      "Unable to reach Razorpay. Check the payment at the stall before retrying.",
-      502,
+
+type RazorpaySdkError = {
+  statusCode?: number;
+  error?: { code?: string; description?: string };
+};
+
+export const razorpayTransport = {
+  createClient() {
+    const { keyId, keySecret } = razorpayKeys();
+    check(
+      keyId && keySecret,
+      "Razorpay authentication failed. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
+      401,
     );
-  }
-  if (!res.ok) {
-    let code = "";
-    let description = "";
-    try {
-      const err = (await res.json()) as {
-        error?: { code?: string; description?: string };
-      };
-      code = err?.error?.code ?? "";
-      description = err?.error?.description ?? "";
-    } catch {
-      /* ignore non-JSON error body */
-    }
-    console.error("LIVE PAROTO Razorpay", res.status, code, description);
-    if (res.status === 401)
-      throw new Problem(
-        "Razorpay authentication failed. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
-        502,
-      );
-    if (res.status >= 400 && res.status < 500 && description)
-      throw new Problem("Razorpay error: " + description, 502);
+    return new Razorpay({ key_id: keyId, key_secret: keySecret });
+  },
+};
+
+function handleRazorpayError(err: unknown): never {
+  if (err instanceof Problem) throw err;
+  const sdk = err as RazorpaySdkError;
+  const status = sdk?.statusCode;
+  const code = sdk?.error?.code ?? "";
+  const description = sdk?.error?.description ?? "";
+  console.error("LIVE PAROTTA Razorpay", status ?? "ERR", code, description);
+  if (status === 401)
     throw new Problem(
-      "Razorpay is unavailable. Check the payment at the stall before retrying.",
-      502,
+      "Razorpay authentication failed. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
+      401,
     );
-  }
-  return res.json();
+  if (status && status >= 400 && status < 500 && description)
+    throw new Problem("Razorpay error: " + description, status);
+  throw new Problem(
+    "Razorpay is unavailable. Check the payment at the stall before retrying.",
+    500,
+  );
 }
+
+export async function createOrder(input: {
+  amount: number;
+  currency?: string;
+  receipt?: string;
+}) {
+  const amount = Number(input.amount);
+  const currency = (input.currency || "INR").trim().toUpperCase();
+  const receipt = input.receipt?.trim() || "rcpt_" + Date.now();
+  check(
+    Number.isInteger(amount) && amount >= 100,
+    "Amount must be at least 100 paise (₹1).",
+    400,
+  );
+  check(currency === "INR", "Only INR currency is supported.", 400);
+  try {
+    const client = razorpayTransport.createClient();
+    const created = await client.orders.create({ amount, currency, receipt });
+    return {
+      order_id: created.id as string,
+      amount: Number(created.amount ?? amount),
+      currency: String(created.currency ?? currency),
+      key: razorpayKeys().keyId,
+    };
+  } catch (err) {
+    handleRazorpayError(err);
+  }
+}
+
+export function verifyPaymentSignature(input: unknown) {
+  const b = (input ?? {}) as Record<string, unknown>;
+  const orderId =
+    typeof b.razorpay_order_id === "string"
+      ? b.razorpay_order_id.trim()
+      : typeof b.order_id === "string"
+        ? b.order_id.trim()
+        : "";
+  const paymentId =
+    typeof b.razorpay_payment_id === "string"
+      ? b.razorpay_payment_id.trim()
+      : typeof b.payment_id === "string"
+        ? b.payment_id.trim()
+        : "";
+  const signature =
+    typeof b.razorpay_signature === "string"
+      ? b.razorpay_signature.trim()
+      : typeof b.signature === "string"
+        ? b.signature.trim()
+        : "";
+  check(
+    orderId && paymentId && signature,
+    "Missing payment verification fields.",
+    400,
+  );
+  const { keySecret } = razorpayKeys();
+  check(
+    keySecret,
+    "Razorpay authentication failed. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
+    401,
+  );
+  const expected = createHmac("sha256", keySecret)
+    .update(orderId + "|" + paymentId)
+    .digest();
+  const actual = Buffer.from(signature, "hex");
+  check(
+    actual.length === expected.length && timingSafeEqual(expected, actual),
+    "Invalid payment signature.",
+    400,
+  );
+  return { order_id: orderId, payment_id: paymentId };
+}
+
 export function matches(o: Order, p: Payment) {
   return (
     !!o.gateway &&
@@ -71,13 +135,14 @@ export function matches(o: Order, p: Payment) {
     p.amount_refunded === 0
   );
 }
+
 export async function gateway(
   db: Db,
   action: string,
   input: unknown,
   staff?: Staff,
 ) {
-  check(gatewayEnabled(db), "Razorpay is unavailable.");
+  check(gatewayEnabled(db), "Razorpay is unavailable.", 401);
   const reconcile = action === "reconcile";
   const counter = action === "counterGateway" || action === "counterVerify";
   if (reconcile || counter)
@@ -106,48 +171,59 @@ export async function gateway(
     "Payment is no longer pending.",
   );
   if (action === "gateway" || action === "counterGateway") {
-    let gateway = order.gateway;
-    if (!gateway) {
-      const created = await request("orders", {
+    let gatewayId = order.gateway;
+    if (!gatewayId) {
+      const created = await createOrder({
         amount: order.total,
         currency: "INR",
         receipt: order.id,
       });
-      gateway = await db.tx(async (t) => {
+      gatewayId = await db.tx(async (t) => {
         const current = await t.get<Order>("orders/" + id);
         check(current?.stage === "Pending payment", "Order closed.");
         if (current.gateway) return current.gateway;
-        t.put("orders/" + id, { ...current, gateway: created.id });
-        return created.id as string;
+        t.put("orders/" + id, { ...current, gateway: created.order_id });
+        return created.order_id;
       });
     }
     return {
-      order_id: gateway,
+      order_id: gatewayId,
       amount: order.total,
+      currency: "INR",
       key: razorpayKeys().keyId,
     };
   }
   check(order.gateway, "No Razorpay session.");
   let payment: Payment;
+  const client = razorpayTransport.createClient();
   if (reconcile) {
-    const result = await request("orders/" + order.gateway + "/payments");
-    payment = result.items.find((p: Payment) => matches(order, p));
+    try {
+      const result = (await client.orders.fetchPayments(order.gateway)) as {
+        items: Payment[];
+      };
+      payment = result.items.find((p) => matches(order, p))!;
+    } catch (err) {
+      handleRazorpayError(err);
+    }
   } else {
     const b = v.verify.parse(input);
-    const expected = createHmac("sha256", razorpayKeys().keySecret)
-      .update(order.gateway + "|" + b.razorpay_payment_id)
-      .digest();
-    check(
-      timingSafeEqual(expected, Buffer.from(b.razorpay_signature, "hex")),
-      "Invalid payment signature.",
-      403,
-    );
+    verifyPaymentSignature({
+      razorpay_order_id: order.gateway,
+      razorpay_payment_id: b.razorpay_payment_id,
+      razorpay_signature: b.razorpay_signature,
+    });
     // A captured payment can already be recorded if its HTTP response was lost.
     if (replay) {
       check(order.reference === b.razorpay_payment_id, "Payment mismatch.");
       return order;
     }
-    payment = await request("payments/" + b.razorpay_payment_id);
+    try {
+      payment = (await client.payments.fetch(
+        b.razorpay_payment_id,
+      )) as unknown as Payment;
+    } catch (err) {
+      handleRazorpayError(err);
+    }
     check(payment.id === b.razorpay_payment_id, "Invalid payment.");
   }
   check(
