@@ -2,7 +2,7 @@
 import { preview } from "vite";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { memory } from "../server/store.ts";
 import { seedDemo } from "../server/demo.ts";
 import { api } from "../server/http.ts";
@@ -79,6 +79,12 @@ try {
   await unconfigured.close();
   const isolated = { ...memory(), demo: false, ownerLogin: true };
   await seedDemo(isolated);
+  const cfg = await isolated.get("settings/store");
+  await isolated.tx(async (t) =>
+    t.put("settings/store", { ...cfg, open: false }),
+  );
+  process.env.RAZORPAY_KEY_ID = "rzp_test_mock";
+  process.env.RAZORPAY_KEY_SECRET = randomUUID();
   const setupCode = randomUUID(),
     testPassword = randomUUID();
   const testEmail = "owner@example.test";
@@ -104,6 +110,84 @@ try {
   await input(owner, "password", testPassword);
   await click(owner, "Sign in");
   await owner.getByRole("heading", { name: "Overview" }).waitFor();
+  await owner.setViewportSize({ width: 1300, height: 900 });
+  await click(owner, "Payments");
+  await click(owner, "Enable Razorpay");
+  await owner.getByText("Razorpay · Enabled").waitFor();
+  await click(owner, "Offline orders");
+  await owner.getByText("Counter only · online ordering paused").waitFor();
+  const walkIn = async (online) => {
+    await click(owner, "Add Bun Parotta · Veg Curry");
+    await click(owner, "Review order · ₹69");
+    await click(owner, "Checkout");
+    if (online) await click(owner, "Razorpay");
+    await click(owner, "Place order · ₹69");
+    await owner.locator(".receipt h3").waitFor();
+    assert.match(await owner.locator(".receipt h3").innerText(), /^PAY-/);
+  };
+  await walkIn(false);
+  await owner.getByRole("dialog").getByText("Accept cash & confirm").click();
+  await owner.locator(".receipt").getByText("LP-0001").waitFor();
+  await click(owner, "Close");
+  await owner.setViewportSize({ width: 360, height: 800 });
+  assert.equal(
+    await owner.evaluate(
+      () => document.documentElement.scrollWidth > innerWidth,
+    ),
+    false,
+  );
+  await owner.setViewportSize({ width: 1300, height: 900 });
+  await walkIn(true);
+  await click(owner, "Close");
+  await click(owner, "Payments");
+  await owner
+    .getByRole("combobox", { name: "Payment method" })
+    .selectOption("online");
+  const signature = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+    .update("order_test|pay_test")
+    .digest("hex");
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith("https://api.razorpay.com/"))
+      return origFetch(url, opts);
+    if (url.endsWith("/orders")) {
+      assert.equal(JSON.parse(opts.body).amount, 6900);
+      return Response.json({ id: "order_test" });
+    }
+    assert(url.endsWith("/payments/pay_test"));
+    return Response.json({
+      id: "pay_test",
+      order_id: "order_test",
+      currency: "INR",
+      amount: 6900,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0,
+    });
+  };
+  try {
+    await owner.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
+      route.fulfill({
+        contentType: "application/javascript",
+        body: `window.Razorpay=class { constructor(options){this.options=options} open(){
+         const opts=this.options;
+         if(document.querySelector("dialog[open]") || opts.order_id!=="order_test" || opts.amount!==6900) throw Error("Invalid checkout");
+         opts.handler({razorpay_payment_id:"pay_test",razorpay_order_id:"order_test",razorpay_signature:"${signature}"});
+      }}`,
+      }),
+    );
+    await click(owner, "Pay ₹69 with Razorpay");
+    await owner.locator(".receipt").getByText("LP-0002").waitFor();
+    assert.equal((await isolated.list("order_ids")).length, 2);
+    assert.equal((await isolated.get("settings/store")).open, false);
+  } finally {
+    globalThis.fetch = origFetch;
+    delete process.env.RAZORPAY_KEY_SECRET;
+    delete process.env.RAZORPAY_KEY_ID;
+  }
+  console.log(
+    "Counter cash, simulated Razorpay, mobile layout and sequential receipts with public ordering paused passed",
+  );
   await owner.close();
   delete process.env.LP_ADMIN_SETUP;
   endpoint = api(db);
@@ -127,6 +211,10 @@ try {
     "LIVE PAROTO",
   );
   await checkStall(store.locator(".hero"));
+  assert.equal(
+    await store.locator(".hero .roman-tagline").innerText(),
+    "Parotta anta idhee ra",
+  );
   await click(store, "Stall Info");
   await checkStall(store.getByRole("dialog", { name: "Stall Info" }));
   await click(store, "Close");

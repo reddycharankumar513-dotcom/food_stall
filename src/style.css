@@ -267,6 +267,13 @@ footer a:hover {
 .hero .stall-name > span {
   font-size: clamp(19px, 2.3vw, 32px);
 }
+.hero .stall-name > .roman-tagline {
+  margin-top: -7px;
+  font-size: clamp(14px, 1.55vw, 22px);
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+}
 h1 {
   font-size: clamp(60px, 6.3vw, 88px);
   line-height: 0.97;
@@ -1140,6 +1147,10 @@ legend {
   }
   .hero .stall-name > span {
     font-size: 4.5vw;
+  }
+  .hero .stall-name > .roman-tagline {
+    margin-top: -4px;
+    font-size: 3.5vw;
   }
   h1 {
     font-size: 8.6vw;

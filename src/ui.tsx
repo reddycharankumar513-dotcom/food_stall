@@ -20,6 +20,11 @@ export function StallName({ hero = false }: { hero?: boolean }) {
         Oru <span>Parotta</span>
       </Title>
       <span lang="te"># పరోటా అంటే ఇదే రా</span>
+      {hero && (
+        <span className="roman-tagline" lang="te-Latn">
+          Parotta anta idhee ra
+        </span>
+      )}
     </div>
   );
 }

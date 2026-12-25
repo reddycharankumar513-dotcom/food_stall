@@ -537,6 +537,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
     { name: string; count: number; paid: number }
   >();
   for (const o of data.orders) {
+    if (!o.mobile) continue;
     const customer = customers.get(o.mobile) || {
       name: o.name,
       count: 0,

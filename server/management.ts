@@ -32,7 +32,7 @@ import {
 } from "./orders.js";
 import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
-import { gatewayEnabled } from "./razorpay.js";
+import { gatewayEnabled } from "./paymentConfig.js";
 
 // Keep catalog snapshots small. Payment screenshots never use this public path.
 function photo(t: Tx, value: string) {
@@ -74,7 +74,10 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
       staff && order ? { number, state, order } : { number, state },
     ),
     items,
-    config,
+    config:
+      config.online && !gatewayEnabled(store)
+        ? { ...config, online: false }
+        : config,
     campaign,
     tokens,
     categories: cats
@@ -132,6 +135,7 @@ export async function board(db: Db, me: Staff, kitchen = false) {
     ]);
   return {
     ...data,
+    razorpayConfigured: gatewayEnabled(db),
     me,
     orders,
     expenses,
@@ -181,6 +185,11 @@ export async function manage(
       t.remove(path);
       t.remove("inventory/" + id);
       detail = itemLabel(item);
+    } else if (action === "enableRazorpay") {
+      check(gatewayEnabled(db), "Configure Razorpay server keys first.");
+      const cfg = await readConfig(t);
+      t.put("settings/store", { ...cfg, online: true });
+      detail = "Razorpay enabled for the menu and counter";
     } else if (action === "settings") {
       const cfg = v.config.parse(input);
       check(

@@ -181,6 +181,85 @@
 .order-grid article {
   gap: 11px;
 }
+.counter-menu {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 0 24px;
+}
+.counter-item,
+.gateway-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.counter-item {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.counter-item img {
+  width: 49px;
+  height: 49px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.counter-item > div:first-of-type,
+.gateway-status > div {
+  flex: 1;
+  min-width: 0;
+}
+.counter-item small {
+  display: block;
+  color: #76594b;
+}
+.counter-item .qty,
+.counter-item .add {
+  min-height: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+.counter-total.toolbar {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  align-items: center;
+}
+.counter-total .primary {
+  margin-left: auto;
+}
+.gateway-status {
+  flex-wrap: wrap;
+}
+.gateway-status svg {
+  color: var(--deep);
+}
+.gateway-status p {
+  margin: 4px 0;
+}
+.gateway-status small {
+  color: #76594b;
+}
+.actions .razorpay {
+  background: var(--deep);
+}
+@media (max-width: 530px) {
+  .counter-item {
+    gap: 8px;
+    font-size: 14px;
+  }
+  .counter-item img {
+    width: 36px;
+    height: 40px;
+  }
+  .counter-item .qty {
+    width: 92px;
+  }
+  .gateway-status > div {
+    flex-basis: 80%;
+  }
+  .counter-total .primary {
+    flex: 1 0 100%;
+  }
+}
 .order-grid fieldset {
   margin-top: auto;
 }

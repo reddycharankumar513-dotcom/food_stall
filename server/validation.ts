@@ -64,10 +64,8 @@ export const tokenSales = z
     "Check the range and per-order limit.",
   );
 export const release = z.object({ key });
-export const place = z.object({
+const checkout = z.object({
   key,
-  name: field.max(70),
-  mobile,
   pickup: z.union([
     z.literal(""),
     z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -76,8 +74,15 @@ export const place = z.object({
   method: z.enum(["cash", "upi", "online"]),
   reference: text,
   proof,
-  walkIn: bool,
 });
+export const place = z.discriminatedUnion("walkIn", [
+  checkout.extend({ walkIn: z.literal(false), name: field.max(70), mobile }),
+  checkout.extend({
+    walkIn: z.literal(true),
+    name: text.max(70).transform((value) => value || "Walk-in"),
+    mobile: z.union([mobile, z.literal("")]),
+  }),
+]);
 export const track = z.object({
   id: z
     .string()
@@ -179,7 +184,6 @@ export const change = z.object({
 export const getId = z.object({ id });
 export const verify = z.object({
   id,
-  key,
   razorpay_payment_id: id,
   razorpay_signature: z.string().regex(/^[a-f0-9]{64}$/),
 });

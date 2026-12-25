@@ -16,6 +16,7 @@ export type PanelProps = {
 const pages = [
   "Overview",
   "Live orders",
+  "Offline orders",
   "Food items",
   "Add-ons",
   tokenTitle,
@@ -231,14 +232,19 @@ function Dashboard({
       ? data.campaign?.active || data.tokens?.length || data.winners?.length
         ? [...pages, "Lucky Dip"]
         : pages
-      : ["Live orders", "Payments"];
+      : ["Live orders", "Offline orders", "Payments"];
   const page =
     kitchen || kitchenOnly
       ? "Kitchen"
       : allowed.includes(view)
         ? view
         : allowed[0];
-  const Panel = ["Kitchen", "Live orders", "Payments"].includes(page)
+  const Panel = [
+    "Kitchen",
+    "Live orders",
+    "Offline orders",
+    "Payments",
+  ].includes(page)
     ? Operations
     : ["Revenue", "Reports", "Overview"].includes(page)
       ? Reports

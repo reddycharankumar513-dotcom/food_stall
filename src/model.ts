@@ -209,6 +209,7 @@ export type Entry = {
   created: number;
 };
 export type Board = Catalog & {
+  razorpayConfigured: boolean;
   me: Staff;
   staff: Staff[];
   orders: Order[];

@@ -96,17 +96,31 @@ async function handle(
     return ownerRequest(db, req, res, action, input);
   }
   if (
-    ["reserve", "place", "gateway", "verify"].includes(action) ||
+    [
+      "reserve",
+      "counterReserve",
+      "place",
+      "gateway",
+      "verify",
+      "counterGateway",
+      "counterVerify",
+    ].includes(action) ||
     (action === "track" && !v.track.parse(input).key)
   )
     await throttle(db, req, action, now);
-  if (["catalog", "board", "reserve", "track", "draw"].includes(action))
+  if (
+    ["catalog", "board", "reserve", "counterReserve", "track", "draw"].includes(
+      action,
+    )
+  )
     await expire(db, now);
   switch (action) {
     case "catalog":
       return catalog(db);
     case "reserve":
       return reserve(db, input, now);
+    case "counterReserve":
+      return reserve(db, input, now, await getStaff(db, req));
     case "release":
       await release(db, v.release.parse(input).key, now, true);
       return { ok: true };
@@ -125,7 +139,7 @@ async function handle(
         db.get<{ key: string }>("keys/" + id),
       ]);
       check(
-        o && (key ? key === receipt?.key : mobile === o.mobile),
+        o && (key ? key === receipt?.key : mobile && mobile === o.mobile),
         "Check your order ID or payment reference and mobile number.",
         404,
       );
@@ -142,9 +156,10 @@ async function handle(
     await updateOrder(db, input, now, me);
     return { ok: true };
   }
-  if (action === "proof" || action === "reconcile") {
+  if (["counterGateway", "counterVerify", "reconcile"].includes(action))
+    return gateway(db, action, input, me);
+  if (action === "proof") {
     check(me.role !== "kitchen", "Access denied.", 403);
-    if (action === "reconcile") return gateway(db, action, input, true);
     return db.get("proofs/" + v.getId.parse(input).id);
   }
   return manage(db, me, action, input, now, async (email) => {

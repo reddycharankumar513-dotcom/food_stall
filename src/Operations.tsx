@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Printer, ScanLine, Volume2, VolumeX } from "lucide-react";
-import { Cart, Receipt } from "./checkout";
+import { Cart, Receipt, payRazorpay } from "./checkout";
+import { Counter, PaymentStatus } from "./Counter";
 import { TokenShop } from "./Tokens";
 import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
@@ -73,6 +74,9 @@ function play(ctx: AudioContext) {
 }
 export default function Operations({ data, page, refresh }: PanelProps) {
   const kitchen = page === "Kitchen";
+  const offline = page === "Offline orders";
+  const payments = page === "Payments";
+  const [method, setMethod] = useState("");
   const [search, set] = useState("");
   const [filter, choose] = useState("");
   const [cart, count] = useState<Basket>({});
@@ -86,6 +90,13 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   const audio = useRef<AudioContext | null>(null);
   const seen = useRef(new Set<string>());
   const { run, busy, error, fail } = useTask();
+  const walkIns = data.orders.filter((o) => o.walkIn);
+  // Staff reservations are authorized separately from the public opening switch.
+  const counterData = kitchen
+    ? data
+    : { ...data, config: { ...data.config, open: true } };
+  const changeQty = (id: string, n: number) =>
+    count((current) => ({ ...current, [id]: n }));
   const active = data.orders.filter((o) =>
     ["Confirmed", "Preparing", "Ready for pickup"].includes(o.stage),
   );
@@ -106,8 +117,11 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   }, [kitchen, sound, active]);
   const query = search.trim().toLowerCase();
   const reference = normalizeReference(query);
-  const orders = (kitchen ? [...active].reverse() : data.orders).filter(
+  const orders = (
+    kitchen ? [...active].reverse() : offline ? walkIns : data.orders
+  ).filter(
     (o) =>
+      (!method || method === o.method) &&
       (reference === receiptNumber(o) ||
         reference === o.id ||
         (
@@ -116,6 +130,10 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           receiptNumber(o) +
           " " +
           (o.mobile || "") +
+          " " +
+          (o.name || "") +
+          " " +
+          (o.reference || "") +
           " " +
           (hasPaidTokens(o) ? o.tokens.join(" ") : "")
         )
@@ -149,18 +167,45 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         op,
         code: code.trim(),
       });
-      open("");
+      const showPaid =
+        (op === "approve" || op === "reconcile") &&
+        (modal === "receipt" || offline || payments);
+      if (showPaid) pick(id);
+      open(showPaid ? "receipt" : "");
       enter("");
       await refresh();
+    });
+  const collectOnline = (id: string) =>
+    void run(async () => {
+      pick(id);
+      open("");
+      try {
+        await payRazorpay({ id });
+      } finally {
+        await refresh();
+        open("receipt");
+      }
     });
   const controls = (o: Order) => (
     <div className="actions">
       {o.stage === "Pending payment" && (
         <>
           {o.method === "online" ? (
-            <button onClick={() => change(o.id, "reconcile")}>
-              Check Razorpay
-            </button>
+            <>
+              {o.walkIn && data.razorpayConfigured && (
+                <button
+                  className="razorpay"
+                  onClick={() => collectOnline(o.id)}
+                >
+                  Pay {money(o.total)} with Razorpay
+                </button>
+              )}
+              {(!o.walkIn || o.gateway) && (
+                <button onClick={() => change(o.id, "reconcile")}>
+                  Check Razorpay
+                </button>
+              )}
+            </>
           ) : (
             <button onClick={() => change(o.id, "approve")}>
               {o.method === "cash"
@@ -229,16 +274,46 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       enter(value[1]);
     });
   }
-  const payments = page === "Payments";
   return (
     <div className="stack">
+      {offline && (
+        <Counter
+          data={data}
+          orders={walkIns}
+          cart={cart}
+          change={changeQty}
+          tokens={selection[0].length}
+          review={() => open("cart")}
+          chooseTokens={() => open("tokens")}
+          clear={() => {
+            count({});
+            selection[1]([]);
+          }}
+        />
+      )}
+      {payments && (
+        <PaymentStatus
+          data={data}
+          busy={busy}
+          enable={() =>
+            void run(async () => {
+              if (
+                !window.confirm(
+                  "Enable Razorpay for customer and counter orders?",
+                )
+              )
+                return;
+              await api("enableRazorpay");
+              await refresh();
+            })
+          }
+        />
+      )}
       <div className="toolbar">
         <input
           className="control"
           placeholder={
-            kitchen
-              ? "Search order ID"
-              : "Order ID, payment ref, mobile or token"
+            kitchen ? "Search order ID" : "Order ID, name, phone or reference"
           }
           value={search}
           onChange={(e) => set(e.target.value)}
@@ -259,6 +334,21 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             <option key={s}>{s}</option>
           ))}
         </select>
+        {(payments || offline) && (
+          <select
+            aria-label="Payment method"
+            className="control"
+            value={method}
+            onChange={(e) => setMethod(e.target.value)}
+          >
+            <option value="">All methods</option>
+            {Object.entries(methods).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
         {kitchen ? (
           <button
             className="secondary"
@@ -275,12 +365,16 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           </button>
         ) : (
           <>
-            <button className="primary" onClick={() => open("new")}>
-              + Walk-in order
-            </button>
-            <button className="secondary" onClick={() => open("tokens")}>
-              Sell {tokenTitle}
-            </button>
+            {!offline && (
+              <button className="primary" onClick={() => open("new")}>
+                + Walk-in order
+              </button>
+            )}
+            {!offline && (
+              <button className="secondary" onClick={() => open("tokens")}>
+                Sell {tokenTitle}
+              </button>
+            )}
             <button className="secondary" onClick={() => exportOrders(orders)}>
               Export CSV
             </button>
@@ -290,8 +384,18 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       {!modal && <Notice error={error} />}
       {!orders.length && (
         <div className="panel empty">
-          <h3>{kitchen ? "No orders in the kitchen" : "No matching orders"}</h3>
-          <p>New orders appear here automatically.</p>
+          <h3>
+            {kitchen
+              ? "No orders in the kitchen"
+              : offline && !walkIns.length
+                ? "No counter orders yet"
+                : "No matching orders"}
+          </h3>
+          <p>
+            {offline
+              ? "Only orders placed by staff appear here."
+              : "New orders appear here automatically."}
+          </p>
         </div>
       )}
       <div className="order-grid">
@@ -305,8 +409,10 @@ export default function Operations({ data, page, refresh }: PanelProps) {
               {kitchen
                 ? Math.max(0, Math.floor((now - o.created) / 60000)) +
                   " min elapsed"
-                : when(o.created) + " · " + o.name + " · " + o.mobile}
-              {o.walkIn && !kitchen && " · Walk-in"}
+                : [when(o.created), o.name, o.mobile]
+                    .filter(Boolean)
+                    .join(" · ")}
+              {o.walkIn && !kitchen && o.name !== "Walk-in" && " · Walk-in"}
             </p>
             {o.kind !== "tokens" && (
               <b>Pickup · {o.pickup || "As soon as ready"}</b>
@@ -417,12 +523,19 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       )}
       {modal === "receipt" && selectedOrder && (
         <Modal title="Order receipt" close={close}>
+          {selectedOrder.stage === "Pending payment" &&
+            selectedOrder.walkIn && (
+              <fieldset disabled={busy} className="no-print mb-4">
+                {controls(selectedOrder)}
+              </fieldset>
+            )}
+          <Notice error={error} />
           <Receipt order={selectedOrder} config={data.config} />
         </Modal>
       )}
       {modal === "tokens" && (
         <TokenShop
-          data={data}
+          data={counterData}
           close={close}
           selection={selection}
           foodTotal={foodSubtotal(data.items, cart)}
@@ -460,12 +573,14 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       {(modal === "cart" || modal === "tokenCart") && (
         <Cart
           walkIn
-          data={data}
+          data={counterData}
           selection={selection}
           refresh={refresh}
           cart={cart}
-          change={(id, n) => count({ ...cart, [id]: n })}
-          close={() => open(modal === "tokenCart" ? "tokens" : "new")}
+          change={changeQty}
+          close={() =>
+            open(modal === "tokenCart" ? "tokens" : offline ? "" : "new")
+          }
           complete={(r) => {
             count({});
             pick(r.id);

@@ -178,7 +178,7 @@ export function Cart({
   function checkout() {
     if (!canCheckout) return;
     void run(async () => {
-      const result = await api<Hold>("reserve", {
+      const result = await api<Hold>(walkIn ? "counterReserve" : "reserve", {
         key: key.current,
         items: items.map((i) => ({ id: i.id, qty: cart[i.id] })),
         total,
@@ -445,19 +445,20 @@ export function Checkout({
           </p>
         )}
         <div className="pair">
-          <Field label="Your name">
+          <Field label={walkIn ? "Customer name (optional)" : "Your name"}>
             <input
               name="name"
-              required
-              autoComplete="given-name"
+              required={!walkIn}
+              placeholder={walkIn ? "Walk-in" : undefined}
+              autoComplete={walkIn ? "off" : "given-name"}
               maxLength={70}
             />
           </Field>
-          <Field label="Mobile number">
+          <Field label={walkIn ? "Mobile number (optional)" : "Mobile number"}>
             <input
               name="mobile"
-              required
-              autoComplete="tel-national"
+              required={!walkIn}
+              autoComplete={walkIn ? "off" : "tel-national"}
               inputMode="tel"
               pattern="[6-9][0-9]{9}"
               placeholder="10 digits"
@@ -650,7 +651,8 @@ export function Receipt({
         </div>
       )}
       <div>
-        {o.name} · {o.mobile}
+        {o.name}
+        {o.mobile && " · " + o.mobile}
         <p>
           {config.location} {o.pickup && "· " + o.pickup + " IST"}
         </p>
@@ -670,12 +672,12 @@ export function Receipt({
     </div>
   );
 }
-async function pay(
-  current: Recent,
-  refresh: () => void,
-  onError: (s: string) => void,
-) {
-  const options = await api<object>("gateway", current);
+export async function payRazorpay(current: Recent | { id: string }) {
+  const counter = !("key" in current);
+  const options = await api<object>(
+    counter ? "counterGateway" : "gateway",
+    current,
+  );
   type Widget = new (opts: object) => { open: () => void };
   const w = window as Window & { Razorpay?: Widget };
   if (!w.Razorpay)
@@ -686,19 +688,38 @@ async function pay(
       tag.onerror = () => reject(Error("Unable to load Razorpay."));
       document.head.appendChild(tag);
     });
-  new w.Razorpay!({
-    ...options,
-    currency: "INR",
-    name: "LIVE PAROTO",
-    handler: async (response: object) => {
-      try {
-        await api("verify", { ...response, ...current });
-        refresh();
-      } catch {
-        onError("Ask staff to check Razorpay before retrying payment.");
-      }
-    },
-  }).open();
+  return new Promise<void>((resolve, reject) => {
+    let verifying = false;
+    new w.Razorpay!({
+      ...options,
+      currency: "INR",
+      name: "LIVE PAROTO",
+      modal: {
+        ondismiss: () => {
+          if (!verifying) resolve();
+        },
+      },
+      handler: async (response: object) => {
+        if (verifying) return;
+        verifying = true;
+        try {
+          await api(counter ? "counterVerify" : "verify", {
+            ...response,
+            ...current,
+          });
+          resolve();
+        } catch {
+          reject(
+            Error(
+              counter
+                ? "Use Check Razorpay before collecting another payment."
+                : "Ask staff to check Razorpay before retrying payment.",
+            ),
+          );
+        }
+      },
+    }).open();
+  });
 }
 export function Track({
   history,
@@ -713,7 +734,8 @@ export function Track({
   close: () => void;
   config: Config;
 }) {
-  const { error, busy, run, fail } = useTask();
+  const { error, busy, run } = useTask();
+  const [paying, setPaying] = useState(false);
   const {
     data,
     refresh,
@@ -741,6 +763,8 @@ export function Track({
       select({ id: r.id, key: r.key, orderId: r.orderId });
     });
   }
+  // A native modal makes the rest of the page, including Razorpay's iframe, inert.
+  if (paying) return null;
   return (
     <Modal title={current ? "Order receipt" : "Track Order"} close={close}>
       {current ? (
@@ -752,7 +776,17 @@ export function Track({
                 <button
                   className="primary"
                   disabled={busy}
-                  onClick={() => void run(() => pay(current, refresh, fail))}
+                  onClick={() =>
+                    void run(async () => {
+                      setPaying(true);
+                      try {
+                        await payRazorpay(current);
+                      } finally {
+                        setPaying(false);
+                        await refresh();
+                      }
+                    })
+                  }
                 >
                   Pay {money(data.total)} with Razorpay
                 </button>

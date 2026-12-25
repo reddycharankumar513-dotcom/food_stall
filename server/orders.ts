@@ -25,6 +25,7 @@ import {
   unit,
 } from "../src/model.js";
 import type { Tx, Db, Read } from "./store.js";
+import { gatewayEnabled } from "./paymentConfig.js";
 import * as v from "./validation.js";
 
 export class Problem extends Error {
@@ -68,7 +69,10 @@ type SaleToken = Token & { owner: string };
 const salePath = (n: number) => "numbered_tokens/" + n;
 const numberPath = (o: Hold | Order, n: number) =>
   hasPaidTokens(o) ? salePath(n) : tokenPath(o.campaign, n);
-type Booking = Hold & { order?: string };
+type Booking = Hold & { order?: string; walkIn?: boolean };
+function canSell(actor?: Staff) {
+  return actor?.active && (actor.role === "admin" || actor.role === "cashier");
+}
 export const readConfig = async (t: Read) => {
   const s = await t.get<Config>("settings/store");
   check(s, "Stall setup is incomplete.", 503);
@@ -146,7 +150,14 @@ async function restock(t: Tx, lines: Line[]) {
     }),
   );
 }
-export async function reserve(db: Db, input: unknown, now: number) {
+export async function reserve(
+  db: Db,
+  input: unknown,
+  now: number,
+  actor?: Staff,
+) {
+  const walkIn = !!actor;
+  check(!walkIn || canSell(actor), "Cashier access required.", 403);
   const b = v.reserve.parse(input);
   const items = b.items ?? [];
   const kind = b.kind === "food" ? undefined : b.kind;
@@ -159,7 +170,8 @@ export async function reserve(db: Db, input: unknown, now: number) {
     if (prior) {
       const food = foodLines(prior);
       check(
-        prior.kind === kind &&
+        !!prior.walkIn === walkIn &&
+          prior.kind === kind &&
           prior.campaign === (b.campaign ?? "") &&
           food.length === items.length &&
           items.every((i, k) => i.id === food[k].id && i.qty === food[k].qty) &&
@@ -174,7 +186,7 @@ export async function reserve(db: Db, input: unknown, now: number) {
       return prior;
     }
     const s = await readConfig(t);
-    check(s.open, "Orders are paused.");
+    check(s.open || walkIn, "Orders are paused.");
     const expires = now + 600000;
     check(
       new Set(items.map((i) => i.id)).size === items.length,
@@ -270,7 +282,8 @@ export async function reserve(db: Db, input: unknown, now: number) {
         });
       }
     }
-    const hold: Hold = {
+    const hold: Booking = {
+      ...(walkIn && { walkIn }),
       ...(kind && { kind }),
       lines,
       tokens: b.tokens,
@@ -324,11 +337,7 @@ export async function place(
   actor?: Staff,
 ) {
   const b = v.place.parse(input);
-  check(
-    !b.walkIn || actor?.role === "admin" || actor?.role === "cashier",
-    "Staff only.",
-    403,
-  );
+  check(!b.walkIn || canSell(actor), "Staff only.", 403);
   return db.tx(async (t) => {
     const prior = await t.get<{ order: string }>("receipts/" + b.key);
     if (prior) {
@@ -348,7 +357,11 @@ export async function place(
       h && !h.order && h.expires > now,
       "Checkout expired. Please review your cart.",
     );
-    check(s[b.method], "Payment method unavailable.");
+    check(!h.walkIn || b.walkIn, "This is a counter order.", 403);
+    check(
+      s[b.method] && (b.method !== "online" || gatewayEnabled(db)),
+      "Payment method unavailable.",
+    );
     const tokensOnly = h.kind === "tokens";
     check(tokensOnly || !s.pickupRequired || b.pickup, "Choose a pickup time.");
     const id = await nextNumber(t, "PAY");

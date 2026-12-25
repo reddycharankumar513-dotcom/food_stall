@@ -726,8 +726,142 @@ test("gateway requires matching capture, order, INR, full amount and no refund",
   }
 });
 
+test("counter sales while paused require active staff, keep stock checks and share the paid series", async () => {
+  const db = await setup();
+  const cashier: Staff = { ...admin, role: "cashier" };
+  const first = await reserve(db, basket(), now);
+  const guest = await place(db, checkout(first.id), now);
+  const config = (await catalog(db)).config;
+  await db.tx(async (t) => t.put("settings/store", { ...config, open: false }));
+  await assert.rejects(
+    reserve(db, { ...basket(), walkIn: true }, now),
+    /Orders are paused/,
+  );
+  await assert.rejects(reserve(db, basket(), now, chef), /Cashier/);
+  await assert.rejects(
+    reserve(db, basket(), now, { ...cashier, active: false }),
+    /Cashier/,
+  );
+  await assert.rejects(
+    reserve(db, { ...basket(), total: 1 }, now, cashier),
+    /Prices changed/,
+  );
+  const hold = await reserve(db, basket(), now, cashier);
+  const input = { ...checkout(hold.id), name: "", mobile: "", walkIn: true };
+  await assert.rejects(place(db, checkout(hold.id), now), /counter order/);
+  await assert.rejects(place(db, input, now), /Staff only/);
+  await assert.rejects(place(db, input, now, chef), /Staff only/);
+  const counter = await place(db, input, now, cashier);
+  assert.equal(counter.name, "Walk-in");
+  assert.equal(counter.walkIn, true);
+  assert.equal(counter.orderId, undefined);
+  const approve = (id: string) =>
+    updateOrder(db, { id, op: "approve" }, now + 1, cashier);
+  const [paid, retry] = await Promise.all([
+    approve(counter.id),
+    approve(counter.id),
+  ]);
+  assert.equal(paid.orderId, "LP-0001");
+  assert.equal(retry.orderId, paid.orderId);
+  assert.equal((await approve(guest.id)).orderId, "LP-0002");
+  assert.equal((await catalog(db)).config.open, false);
+});
+
+test("only authorized staff can take a counter Razorpay payment, and reconciliation is idempotent", async (t) => {
+  const db = { ...(await setup()), demo: false };
+  const prev = process.env;
+  process.env = { ...prev, RAZORPAY_KEY_ID: "mock", RAZORPAY_KEY_SECRET: "" };
+  t.after(() => {
+    process.env = prev;
+  });
+  const enable = (me: Staff) =>
+    manage(db, me, "enableRazorpay", {}, now, async () => "");
+  await assert.rejects(enable(admin), /Configure Razorpay/);
+  process.env.RAZORPAY_KEY_SECRET = "mock";
+  const cashier: Staff = { ...admin, role: "cashier" };
+  await assert.rejects(enable(cashier), /Administrator/);
+  await enable(admin);
+  const guest = await reserve(db, basket(), now);
+  const customer = await place(
+    db,
+    { ...checkout(guest.id), method: "online" },
+    now,
+  );
+  await assert.rejects(
+    gateway(db, "counterGateway", { id: customer.id }, admin),
+    /Invalid order/,
+  );
+  const h = await reserve(db, basket(), now, cashier);
+  const o = await place(
+    db,
+    { ...checkout(h.id), walkIn: true, method: "online" },
+    now,
+    cashier,
+  );
+  const req = { id: o.id };
+  for (const actor of [undefined, chef, { ...cashier, active: false }]) {
+    await assert.rejects(gateway(db, "counterGateway", req, actor), /Cashier/);
+    await assert.rejects(gateway(db, "reconcile", req, actor), /Cashier/);
+  }
+  await assert.rejects(gateway(db, "gateway", req), /Invalid order/);
+  await assert.rejects(gateway(db, "verify", req), /Invalid order/);
+  const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.endsWith("/orders")) return Response.json({ id: "order_mock" });
+    assert(url.endsWith("/orders/order_mock/payments"));
+    return Response.json({
+      items: [
+        {
+          id: "pay_mock",
+          order_id: "order_mock",
+          currency: "INR",
+          amount: h.total,
+          status: "captured",
+          captured: true,
+          amount_refunded: 0,
+        },
+      ],
+    });
+  });
+  const start = () => gateway(db, "counterGateway", req, cashier);
+  assert.deepEqual(await start(), {
+    key: "mock",
+    order_id: "order_mock",
+    amount: h.total,
+  });
+  await start();
+  assert.equal(fetch.mock.callCount(), 1);
+  await assert.rejects(
+    gateway(
+      db,
+      "counterVerify",
+      {
+        ...req,
+        razorpay_payment_id: "pay_mock",
+        razorpay_signature: "0".repeat(64),
+      },
+      cashier,
+    ),
+    /Invalid payment signature/,
+  );
+  assert.equal((await db.list("order_ids")).length, 0);
+  const reconcile = () => gateway(db, "reconcile", req, cashier);
+  const paid = await reconcile();
+  assert("orderId" in paid && paid.orderId === "LP-0001");
+  assert.deepEqual(await reconcile(), paid);
+  assert.equal((await db.list("order_ids")).length, 1);
+});
+
 test("online payment callbacks issue one ID only after verified capture", async (t) => {
   const db = { ...(await setup()), demo: false };
+  const previous = process.env;
+  process.env = {
+    ...previous,
+    RAZORPAY_KEY_ID: "mock",
+    RAZORPAY_KEY_SECRET: "mock",
+  };
+  t.after(() => {
+    process.env = previous;
+  });
   const config = (await catalog(db)).config;
   await db.tx(async (tx) =>
     tx.put("settings/store", { ...config, online: true }),
@@ -738,15 +872,6 @@ test("online payment callbacks issue one ID only after verified capture", async 
   await assert.rejects(
     updateOrder(db, { id: o.id, op: "approve" }, now, admin),
   );
-  const previous = process.env;
-  process.env = {
-    ...previous,
-    RAZORPAY_KEY_ID: "mock",
-    RAZORPAY_KEY_SECRET: "mock",
-  };
-  t.after(() => {
-    process.env = previous;
-  });
   let captured = false;
   const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
     if (url.endsWith("/orders")) return Response.json({ id: "order_mock" });

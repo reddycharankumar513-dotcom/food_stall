@@ -1,12 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Db } from "./store.js";
-import type { Order } from "../src/model.js";
+import type { Order, Staff } from "../src/model.js";
 import { check, updateOrder } from "./orders.js";
 import * as v from "./validation.js";
-export const gatewayEnabled = (db: Db) =>
-  !db.demo &&
-  !!process.env.RAZORPAY_KEY_ID &&
-  !!process.env.RAZORPAY_KEY_SECRET;
+import { gatewayEnabled } from "./paymentConfig.js";
 type Payment = {
   id: string;
   order_id: string;
@@ -51,25 +48,37 @@ export async function gateway(
   db: Db,
   action: string,
   input: unknown,
-  reconcile = false,
+  staff?: Staff,
 ) {
   check(gatewayEnabled(db), "Razorpay is unavailable.");
+  const reconcile = action === "reconcile";
+  const counter = action === "counterGateway" || action === "counterVerify";
+  if (reconcile || counter)
+    check(
+      staff?.active && (staff.role === "admin" || staff.role === "cashier"),
+      "Cashier access required.",
+      403,
+    );
   const { id, key } = v.track.parse(input);
   const [order, receipt] = await Promise.all([
     db.get<Order>("orders/" + id),
     db.get<{ key: string }>("keys/" + id),
   ]);
   check(
-    order?.method === "online" && (reconcile || (key && key === receipt?.key)),
+    order?.method === "online" &&
+      (reconcile || (counter ? order.walkIn : key && key === receipt?.key)),
     "Invalid order.",
     403,
   );
-  const replay = action === "verify" && order.payment === "Paid";
+  const replay =
+    (action === "verify" || action === "counterVerify" || reconcile) &&
+    order.payment === "Paid";
+  if (reconcile && replay) return order;
   check(
     order.stage === "Pending payment" || replay,
     "Payment is no longer pending.",
   );
-  if (action === "gateway") {
+  if (action === "gateway" || action === "counterGateway") {
     let gateway = order.gateway;
     if (!gateway) {
       const created = await request("orders", {
