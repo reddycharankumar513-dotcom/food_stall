@@ -1,5 +1,14 @@
 import type { Db } from "./store.js";
 
-export const gatewayEnabled = (_db?: Db) =>
-  !!process.env.RAZORPAY_KEY_ID?.trim() &&
-  !!process.env.RAZORPAY_KEY_SECRET?.trim();
+const cleanEnv = (value?: string) =>
+  value?.trim().replace(/^(['"])(.*)\1$/, "$2").trim() ?? "";
+
+export const razorpayKeys = () => ({
+  keyId: cleanEnv(process.env.RAZORPAY_KEY_ID),
+  keySecret: cleanEnv(process.env.RAZORPAY_KEY_SECRET),
+});
+
+export const gatewayEnabled = (_db?: Db) => {
+  const { keyId, keySecret } = razorpayKeys();
+  return !!keyId && !!keySecret;
+};

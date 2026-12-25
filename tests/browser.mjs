@@ -120,6 +120,7 @@ try {
   await click(owner, "Add Bun Parotta · Veg Curry");
   await click(owner, "Review order · ₹69");
   await click(owner, "Checkout");
+  await owner.locator("dialog .choices button").first().waitFor();
   assert.deepEqual(
     await owner.locator("dialog .choices button").allTextContents(),
     ["Cash at stall", "UPI QR"],
@@ -179,6 +180,7 @@ try {
     await click(customer, "Add Bun Parotta · Veg Curry");
     await customer.locator(".cart-toggle").click();
     await click(customer, "Checkout");
+    await customer.locator("dialog .choices button").first().waitFor();
     assert.deepEqual(
       await customer.locator("dialog .choices button").allTextContents(),
       ["Razorpay"],
@@ -327,6 +329,7 @@ try {
   await click(store, "Add Bun Parotta · Veg Curry");
   await store.locator(".cart-toggle").click();
   await click(store, "Checkout");
+  await store.locator("dialog .choices button").first().waitFor();
   assert.deepEqual(
     await store.locator("dialog .choices button").allTextContents(),
     ["Razorpay"],

@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Db } from "./store.js";
 import type { Order, Staff } from "../src/model.js";
-import { check, updateOrder } from "./orders.js";
+import { check, Problem, updateOrder } from "./orders.js";
 import * as v from "./validation.js";
-import { gatewayEnabled } from "./paymentConfig.js";
+import { gatewayEnabled, razorpayKeys } from "./paymentConfig.js";
 type Payment = {
   id: string;
   order_id: string;
@@ -14,23 +14,50 @@ type Payment = {
   amount_refunded: number;
 };
 async function request(path: string, data?: object) {
-  const keyId = process.env.RAZORPAY_KEY_ID?.trim() ?? "";
-  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() ?? "";
+  const { keyId, keySecret } = razorpayKeys();
   const auth = Buffer.from(keyId + ":" + keySecret).toString("base64");
-  const res = await fetch("https://api.razorpay.com/v1/" + path, {
-    method: data ? "POST" : "GET",
-    headers: {
-      Authorization: "Basic " + auth,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data),
-    signal: AbortSignal.timeout(12000),
-  });
-  check(
-    res.ok,
-    "Razorpay is unavailable. Check the payment at the stall before retrying.",
-    502,
-  );
+  let res: Response;
+  try {
+    res = await fetch("https://api.razorpay.com/v1/" + path, {
+      method: data ? "POST" : "GET",
+      headers: {
+        Authorization: "Basic " + auth,
+        "Content-Type": "application/json",
+      },
+      ...(data !== undefined && { body: JSON.stringify(data) }),
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch {
+    throw new Problem(
+      "Unable to reach Razorpay. Check the payment at the stall before retrying.",
+      502,
+    );
+  }
+  if (!res.ok) {
+    let code = "";
+    let description = "";
+    try {
+      const err = (await res.json()) as {
+        error?: { code?: string; description?: string };
+      };
+      code = err?.error?.code ?? "";
+      description = err?.error?.description ?? "";
+    } catch {
+      /* ignore non-JSON error body */
+    }
+    console.error("LIVE PAROTO Razorpay", res.status, code, description);
+    if (res.status === 401)
+      throw new Problem(
+        "Razorpay authentication failed. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.",
+        502,
+      );
+    if (res.status >= 400 && res.status < 500 && description)
+      throw new Problem("Razorpay error: " + description, 502);
+    throw new Problem(
+      "Razorpay is unavailable. Check the payment at the stall before retrying.",
+      502,
+    );
+  }
   return res.json();
 }
 export function matches(o: Order, p: Payment) {
@@ -97,7 +124,7 @@ export async function gateway(
     return {
       order_id: gateway,
       amount: order.total,
-      key: process.env.RAZORPAY_KEY_ID?.trim(),
+      key: razorpayKeys().keyId,
     };
   }
   check(order.gateway, "No Razorpay session.");
@@ -107,10 +134,7 @@ export async function gateway(
     payment = result.items.find((p: Payment) => matches(order, p));
   } else {
     const b = v.verify.parse(input);
-    const expected = createHmac(
-      "sha256",
-      process.env.RAZORPAY_KEY_SECRET!.trim(),
-    )
+    const expected = createHmac("sha256", razorpayKeys().keySecret)
       .update(order.gateway + "|" + b.razorpay_payment_id)
       .digest();
     check(

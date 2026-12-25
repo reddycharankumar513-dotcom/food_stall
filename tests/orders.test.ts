@@ -963,3 +963,48 @@ test("online payment callbacks issue one ID only after verified capture", async 
   );
   assert.equal((await db.list("order_ids")).length, 1);
 });
+
+test("Razorpay strips accidental quotes in keys and surfaces actionable API errors", async (t) => {
+  const db = { ...(await setup()), demo: false };
+  const previous = process.env;
+  process.env = {
+    ...previous,
+    RAZORPAY_KEY_ID: ' "rzp_live_mock" ',
+    RAZORPAY_KEY_SECRET: "'secret_mock'",
+  };
+  t.after(() => {
+    process.env = previous;
+  });
+  await manage(db, admin, "enableRazorpay", {}, now, async () => "");
+  const hold = await reserve(db, basket(), now);
+  const o = await place(db, onlineCheckout(hold.id), now);
+  const log = t.mock.method(console, "error", () => {});
+  let status = 401;
+  let body: object = {
+    error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" },
+  };
+  t.mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) => {
+    const auth = (init?.headers as Record<string, string>).Authorization;
+    assert.equal(
+      auth,
+      "Basic " + Buffer.from("rzp_live_mock:secret_mock").toString("base64"),
+    );
+    return Response.json(body, { status });
+  });
+  await assert.rejects(
+    gateway(db, "gateway", { id: o.id, key: hold.id }),
+    /Razorpay authentication failed/,
+  );
+  status = 400;
+  body = {
+    error: {
+      code: "BAD_REQUEST_ERROR",
+      description: "Account is not activated yet",
+    },
+  };
+  await assert.rejects(
+    gateway(db, "gateway", { id: o.id, key: hold.id }),
+    /Razorpay error: Account is not activated yet/,
+  );
+  assert.equal(log.mock.callCount(), 2);
+});
