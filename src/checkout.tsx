@@ -773,7 +773,7 @@ export async function payRazorpay(current: Recent | { id: string }) {
     };
     const rzp = new w.Razorpay!({
       ...options,
-      key: import.meta.env.VITE_RAZORPAY_KEY_ID || options.key,
+      key: options.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
       currency: options.currency || "INR",
       name: "LIVE PAROTTA",
       modal: {
