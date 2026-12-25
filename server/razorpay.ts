@@ -14,9 +14,9 @@ type Payment = {
   amount_refunded: number;
 };
 async function request(path: string, data?: object) {
-  const auth = Buffer.from(
-    process.env.RAZORPAY_KEY_ID + ":" + process.env.RAZORPAY_KEY_SECRET,
-  ).toString("base64");
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim() ?? "";
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() ?? "";
+  const auth = Buffer.from(keyId + ":" + keySecret).toString("base64");
   const res = await fetch("https://api.razorpay.com/v1/" + path, {
     method: data ? "POST" : "GET",
     headers: {
@@ -97,7 +97,7 @@ export async function gateway(
     return {
       order_id: gateway,
       amount: order.total,
-      key: process.env.RAZORPAY_KEY_ID,
+      key: process.env.RAZORPAY_KEY_ID?.trim(),
     };
   }
   check(order.gateway, "No Razorpay session.");
@@ -107,7 +107,10 @@ export async function gateway(
     payment = result.items.find((p: Payment) => matches(order, p));
   } else {
     const b = v.verify.parse(input);
-    const expected = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
+    const expected = createHmac(
+      "sha256",
+      process.env.RAZORPAY_KEY_SECRET!.trim(),
+    )
       .update(order.gateway + "|" + b.razorpay_payment_id)
       .digest();
     check(

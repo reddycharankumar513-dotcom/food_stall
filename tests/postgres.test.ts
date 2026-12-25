@@ -135,44 +135,49 @@ test(
     assert.equal(initial.config.open, false);
     const bun = initial.items.find((item) => item.id === "bun-veg")!;
     assert.equal(bun.stock, 0);
-    await db.tx(async (tx) => {
-      tx.put("settings/store", { ...initial.config, open: true });
-      tx.put("menu_items/bun-veg", { ...bun, stock: 2 });
+  await db.tx(async (tx) => {
+    tx.put("settings/store", {
+      ...initial.config,
+      open: true,
+      offlineOpen: true,
     });
-    const now = Date.now();
-    const mixed = {
-      kind: "mixed",
-      tokens: [1303],
-      total: 11900,
-      items: [{ id: "bun-veg", qty: 1 }],
-    };
-    const attempts = await Promise.allSettled(
-      [1, 2].map(() => reserve(db, { ...mixed, key: randomUUID() }, now)),
-    );
-    assert.equal(attempts.filter((r) => r.status === "fulfilled").length, 1);
-    const success = attempts.find((r) => r.status === "fulfilled");
-    assert(success?.status === "fulfilled");
-    const hold = success.value;
-    assert.equal((await db.list("holds", ["expires", "<=", now])).length, 0);
-    assert.equal(
-      (await db.list("holds", ["expires", "<=", hold.expires])).length,
-      1,
-    );
-    const order = await place(
-      db,
-      {
-        key: hold.id,
-        name: "Test",
-        mobile: "9000000000",
-        pickup: "",
-        instructions: "",
-        method: "cash",
-        proof: "",
-        reference: "",
-        walkIn: false,
-      },
-      now,
-    );
+    tx.put("menu_items/bun-veg", { ...bun, stock: 2 });
+  });
+  const now = Date.now();
+  const mixed = {
+    kind: "mixed",
+    tokens: [1303],
+    total: 11900,
+    items: [{ id: "bun-veg", qty: 1 }],
+  };
+  const attempts = await Promise.allSettled(
+    [1, 2].map(() => reserve(db, { ...mixed, key: randomUUID() }, now, admin!)),
+  );
+  assert.equal(attempts.filter((r) => r.status === "fulfilled").length, 1);
+  const success = attempts.find((r) => r.status === "fulfilled");
+  assert(success?.status === "fulfilled");
+  const hold = success.value;
+  assert.equal((await db.list("holds", ["expires", "<=", now])).length, 0);
+  assert.equal(
+    (await db.list("holds", ["expires", "<=", hold.expires])).length,
+    1,
+  );
+  const order = await place(
+    db,
+    {
+      key: hold.id,
+      name: "Test",
+      mobile: "9000000000",
+      pickup: "",
+      instructions: "",
+      method: "cash",
+      proof: "",
+      reference: "",
+      walkIn: true,
+    },
+    now,
+    admin!,
+  );
     assert.equal(order.orderId, undefined);
     const approved = await Promise.all(
       [1, 2].map(() =>
@@ -307,6 +312,7 @@ test(
             tokens: [1304 + i],
           },
           now,
+          admin!,
         );
         return place(
           store,
@@ -319,9 +325,10 @@ test(
             instructions: "",
             reference: "",
             proof: "",
-            walkIn: false,
+            walkIn: true,
           },
           now,
+          admin!,
         );
       }),
     );

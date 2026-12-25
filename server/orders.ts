@@ -76,7 +76,7 @@ function canSell(actor?: Staff) {
 export const readConfig = async (t: Read) => {
   const s = await t.get<Config>("settings/store");
   check(s, "Stall setup is incomplete.", 503);
-  return s;
+  return { ...s, offlineOpen: s.offlineOpen ?? true };
 };
 export function signal(t: Tx, topic = "store") {
   t.put("signals/" + topic, { revision: randomUUID() });
@@ -186,7 +186,10 @@ export async function reserve(
       return prior;
     }
     const s = await readConfig(t);
-    check(s.open || walkIn, "Orders are paused.");
+    check(
+      walkIn ? s.offlineOpen : s.open,
+      walkIn ? "Offline orders are paused." : "Online orders are paused.",
+    );
     const expires = now + 600000;
     check(
       new Set(items.map((i) => i.id)).size === items.length,
@@ -359,9 +362,20 @@ export async function place(
     );
     check(!h.walkIn || b.walkIn, "This is a counter order.", 403);
     check(
-      s[b.method] && (b.method !== "online" || gatewayEnabled(db)),
-      "Payment method unavailable.",
+      b.walkIn ? s.offlineOpen : s.open,
+      b.walkIn ? "Offline orders are paused." : "Online orders are paused.",
     );
+    if (b.walkIn) {
+      check(
+        (b.method === "cash" || b.method === "upi") && s[b.method],
+        "Offline orders only accept Cash at stall or UPI.",
+      );
+    } else {
+      check(
+        b.method === "online" && s.online && gatewayEnabled(db),
+        "Online orders only accept Razorpay.",
+      );
+    }
     const tokensOnly = h.kind === "tokens";
     check(tokensOnly || !s.pickupRequired || b.pickup, "Choose a pickup time.");
     const id = await nextNumber(t, "PAY");

@@ -16,6 +16,12 @@ test("Firestore transactions and security rules", { skip: !host }, async () => {
   const { store } = firebase();
   await seedDemo(store);
   const now = Date.now();
+  const actor = {
+    role: "cashier" as const,
+    email: "test@example.test",
+    active: true,
+    id: "id",
+  };
   const results = await Promise.allSettled(
     [1, 2].map(() =>
       reserve(
@@ -28,6 +34,7 @@ test("Firestore transactions and security rules", { skip: !host }, async () => {
           total: 11900,
         },
         now,
+        actor,
       ),
     ),
   );
@@ -45,16 +52,12 @@ test("Firestore transactions and security rules", { skip: !host }, async () => {
       reference: "",
       pickup: "",
       instructions: "",
-      walkIn: false,
+      walkIn: true,
     },
     now,
+    actor,
   );
-  await updateOrder(store, { id: o.id, op: "approve" }, now, {
-    role: "cashier",
-    email: "test@example.test",
-    active: true,
-    id: "id",
-  });
+  await updateOrder(store, { id: o.id, op: "approve" }, now, actor);
   const data = await catalog(store);
   assert.equal(data.items[0].stock, 47);
   assert.equal(o.total, 11900);

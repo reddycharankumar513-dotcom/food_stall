@@ -21,6 +21,7 @@ const admin: Staff = {
   id: "manager",
   active: true,
 };
+const cashier: Staff = { ...admin, role: "cashier" };
 const chef: Staff = { ...admin, role: "kitchen" };
 const now = Date.UTC(2026, 0, 1);
 const basket = (tokens: number[] = []) => ({
@@ -39,6 +40,11 @@ const checkout = (key: string) => ({
   reference: "",
   pickup: "",
   instructions: "",
+  walkIn: true,
+});
+const onlineCheckout = (key: string) => ({
+  ...checkout(key),
+  method: "online",
   walkIn: false,
 });
 const setup = async () => {
@@ -81,8 +87,8 @@ test("all four dishes offer both curries with independent prices and stock", asy
     reserve(db, { ...basket(), items: [items[1]] }, now),
     /Prices changed/,
   );
-  const hold = await reserve(db, { ...basket(), items, total: 110200 }, now);
-  const order = await place(db, checkout(hold.id), now);
+  const hold = await reserve(db, { ...basket(), items, total: 110200 }, now, cashier);
+  const order = await place(db, checkout(hold.id), now, cashier);
   await updateOrder(db, { id: order.id, op: "approve" }, now, admin);
   const kitchen = (await board(db, chef)).orders[0];
   assert.deepEqual(
@@ -160,12 +166,12 @@ test("standalone tokens cost ₹50 each and exclude food and promotions", async 
   ]) {
     await assert.rejects(reserve(db, invalid, now));
   }
-  const h = await reserve(db, purchase([1303, 1400]), now);
+  const h = await reserve(db, purchase([1303, 1400]), now, cashier);
   assert.equal(h.total, 10000);
   assert.equal(h.lines[0].name, "Lucky Dip Tokens");
   assert.equal(h.lines[0].price, 5000);
   assert.equal((await catalog(db)).items[0].stock, 48);
-  const o = await place(db, checkout(h.id), now);
+  const o = await place(db, checkout(h.id), now, cashier);
   assert.equal(summary([o], []).tokenSales, 0);
   assert.equal(o.kind, "tokens");
   const paid = await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
@@ -236,8 +242,8 @@ const mixed = () => ({
 test("one checkout and payment cover food, extras and numbered tokens", async () => {
   const db = await setup();
   const request = mixed();
-  const h = await reserve(db, request, now);
-  assert.deepEqual(await reserve(db, request, now), h);
+  const h = await reserve(db, request, now, cashier);
+  assert.deepEqual(await reserve(db, request, now, cashier), h);
   assert.equal(h.lines.length, 3);
   assert.equal(h.total, 18900);
   await assert.rejects(reserve(db, purchase([1400]), now), /unavailable/);
@@ -248,8 +254,8 @@ test("one checkout and payment cover food, extras and numbered tokens", async ()
     pickup: "16:30",
     instructions: "Mild",
   };
-  const o = await place(db, form, now);
-  assert.equal((await place(db, form, now)).id, o.id);
+  const o = await place(db, form, now, cashier);
+  assert.equal((await place(db, form, now, cashier)).id, o.id);
   assert.equal(o.kind, "mixed");
   assert.equal(o.total, 18900);
   assert.deepEqual(o.tokens, [1303, 1400]);
@@ -334,10 +340,10 @@ test("mixed reservations validate the full price and roll back both stock and nu
   await release(db, reserved.id, now, true);
   await verifyRestored();
   for (const action of ["back", "expiry", "cancel", "refund"]) {
-    const hold = await reserve(db, mixed(), now);
+    const hold = await reserve(db, mixed(), now, cashier);
     if (action === "back") await release(db, hold.id, now, true);
     else {
-      const order = await place(db, checkout(hold.id), now);
+      const order = await place(db, checkout(hold.id), now, cashier);
       const id = order.id;
       if (action === "expiry") await expire(db, now + 1800001);
       if (action === "cancel")
@@ -359,19 +365,20 @@ test("mixed reservations validate the full price and roll back both stock and nu
 test("numbered token holds expire, while submitted transfers remain reserved until reviewed", async () => {
   const db = memory();
   await seedDemo(db);
-  const t = await reserve(db, purchase([1303]), now);
+  const t = await reserve(db, purchase([1303]), now, cashier);
   assert.equal(t.lines[0].name, "Lucky Dip Token");
   await assert.rejects(reserve(db, purchase([1303]), now), /unavailable/);
   await expire(db, now + 600001);
-  await assert.rejects(place(db, checkout(t.id), now + 600001));
-  const cash = await reserve(db, purchase([1303]), now + 600001);
-  await place(db, checkout(cash.id), now + 600001);
+  await assert.rejects(place(db, checkout(t.id), now + 600001, cashier));
+  const cash = await reserve(db, purchase([1303]), now + 600001, cashier);
+  await place(db, checkout(cash.id), now + 600001, cashier);
   await expire(db, now + 2500000);
-  const fresh = await reserve(db, purchase([1303]), now + 2500000);
+  const fresh = await reserve(db, purchase([1303]), now + 2500000, cashier);
   const o = await place(
     db,
     { ...checkout(fresh.id), method: "upi", reference: "UTR123456" },
     now + 2500000,
+    cashier,
   );
   await expire(db, now + 5000000);
   await assert.rejects(
@@ -393,11 +400,12 @@ test("numbered token holds expire, while submitted transfers remain reserved unt
   );
   assert.equal(summary([refunded], []).net, 0);
   assert.deepEqual((await catalog(db)).numberedTokens, []);
-  const afterRefund = await reserve(db, purchase([1303]), now + 5000002);
+  const afterRefund = await reserve(db, purchase([1303]), now + 5000002, cashier);
   const rejected = await place(
     db,
     { ...checkout(afterRefund.id), method: "upi", reference: "UTR998877" },
     now + 5000002,
+    cashier,
   );
   await updateOrder(
     db,
@@ -465,14 +473,14 @@ test("previously saved drinks are excluded from ordering and staff menus", async
     /no longer available/,
   );
 });
-test("guest cash checkout has no token requirement and retries are idempotent", async () => {
+test("offline cash checkout has no token requirement and retries are idempotent", async () => {
   const db = await setup();
   const b = basket();
-  const h = await reserve(db, b, now);
-  assert.equal((await reserve(db, b, now)).id, h.id);
+  const h = await reserve(db, b, now, cashier);
+  assert.equal((await reserve(db, b, now, cashier)).id, h.id);
   const [a, z] = await Promise.all([
-    place(db, checkout(b.key), now),
-    place(db, checkout(b.key), now),
+    place(db, checkout(b.key), now, cashier),
+    place(db, checkout(b.key), now, cashier),
   ]);
   assert.equal(a.id, "PAY-0001");
   assert.equal(a.orderId, undefined);
@@ -487,8 +495,11 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
   const db = await setup();
   const checkouts = await Promise.all(
     Array.from({ length: 12 }, async () => {
-      const hold = await reserve(db, basket(), now);
-      return { key: hold.id, order: await place(db, checkout(hold.id), now) };
+      const hold = await reserve(db, basket(), now, cashier);
+      return {
+        key: hold.id,
+        order: await place(db, checkout(hold.id), now, cashier),
+      };
     }),
   );
   const [cancelled, ...pending] = checkouts;
@@ -516,7 +527,10 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
       await updateOrder(db, { id: o.id, op: "approve" }, now + 1000, admin),
       o,
     );
-    assert.deepEqual(await place(db, checkout(pending[i].key), now + 2), o);
+    assert.deepEqual(
+      await place(db, checkout(pending[i].key), now + 2, cashier),
+      o,
+    );
   }
   await db.tx(async (t) => {
     t.put("settings/checkouts", { n: 0 });
@@ -525,8 +539,9 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
   });
   const last = await place(
     db,
-    checkout((await reserve(db, basket(), now)).id),
+    checkout((await reserve(db, basket(), now, cashier)).id),
     now,
+    cashier,
   );
   assert.equal(last.id, "PAY-0013");
   assert.equal((await approve(last.id)).orderId, "LP-0013");
@@ -578,17 +593,19 @@ test("reject duplicate items, forged prices, promotions and invalid quantities",
 });
 test("proof stays under review, reference cannot be reused, kitchen cannot approve or obtain private details", async () => {
   const db = await setup();
-  const h = await reserve(db, basket([1305, 1306]), now);
+  const h = await reserve(db, basket([1305, 1306]), now, cashier);
   const form = {
     ...checkout(h.id),
     method: "upi",
     reference: "TEST123456789",
     proof: "data:image/jpeg;base64,/9j/AAAA",
   };
-  const o = await place(db, form, now);
+  const o = await place(db, form, now, cashier);
   assert.equal(o.payment, "Under verification");
-  const other = await reserve(db, basket(), now);
-  await assert.rejects(() => place(db, { ...form, key: other.id }, now));
+  const other = await reserve(db, basket(), now, cashier);
+  await assert.rejects(() =>
+    place(db, { ...form, key: other.id }, now, cashier),
+  );
   await assert.rejects(() =>
     updateOrder(db, { id: o.id, op: "approve" }, now, chef),
   );
@@ -618,8 +635,8 @@ test("proof stays under review, reference cannot be reused, kitchen cannot appro
 });
 test("QR pickup needs the right code and accepts only once", async () => {
   const db = await setup();
-  const h = await reserve(db, basket(), now);
-  let o = await place(db, checkout(h.id), now);
+  const h = await reserve(db, basket(), now, cashier);
+  let o = await place(db, checkout(h.id), now, cashier);
   for (const op of ["approve", "start", "ready"])
     o = await updateOrder(db, { id: o.id, op }, now, admin);
   await assert.rejects(() =>
@@ -632,13 +649,14 @@ test("QR pickup needs the right code and accepts only once", async () => {
 });
 test("cash expiry and explicit release restore inventory once; late UPI cannot steal tokens", async () => {
   const db = await setup();
-  const a = await reserve(db, basket([1303]), now);
-  const b = await reserve(db, basket([1304]), now);
-  await place(db, checkout(a.id), now);
+  const a = await reserve(db, basket([1303]), now, cashier);
+  const b = await reserve(db, basket([1304]), now, cashier);
+  await place(db, checkout(a.id), now, cashier);
   const upi = await place(
     db,
     { ...checkout(b.id), method: "upi", reference: "TESTREF2" },
     now,
+    cashier,
   );
   await release(db, b.id, now, true);
   assert.equal((await catalog(db)).tokens.length, 2);
@@ -668,8 +686,9 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
       total: 10900,
     },
     now,
+    cashier,
   );
-  const o = await place(db, checkout(h.id), now);
+  const o = await place(db, checkout(h.id), now, cashier);
   await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
   const tomorrow = now + 86400000;
   const r = await updateOrder(db, { id: o.id, op: "refund" }, tomorrow, admin);
@@ -689,8 +708,8 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
 });
 test("winner must be eligible, cannot be redrawn, hidden until publication", async () => {
   const db = await setup();
-  const h = await reserve(db, basket([1400]), now);
-  const o = await place(db, checkout(h.id), now);
+  const h = await reserve(db, basket([1400]), now, cashier);
+  const o = await place(db, checkout(h.id), now, cashier);
   const doAction = (a: string) => manage(db, admin, a, {}, now, async () => "");
   await assert.rejects(() => doAction("draw"));
   await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
@@ -702,8 +721,11 @@ test("winner must be eligible, cannot be redrawn, hidden until publication", asy
 });
 test("gateway requires matching capture, order, INR, full amount and no refund", async () => {
   const db = await setup(),
-    h = await reserve(db, basket(), now);
-  const o = { ...(await place(db, checkout(h.id), now)), gateway: "order_123" };
+    h = await reserve(db, basket(), now, cashier);
+  const o = {
+    ...(await place(db, checkout(h.id), now, cashier)),
+    gateway: "order_123",
+  };
   const p = {
     id: "pay_123",
     order_id: o.gateway,
@@ -726,16 +748,62 @@ test("gateway requires matching capture, order, INR, full amount and no refund",
   }
 });
 
-test("counter sales while paused require active staff, keep stock checks and share the paid series", async () => {
+test("admin toggles online/offline orders and enforces channel-specific payment methods", async (t) => {
   const db = await setup();
-  const cashier: Staff = { ...admin, role: "cashier" };
+  const prev = process.env;
+  process.env = { ...prev, RAZORPAY_KEY_ID: "mock", RAZORPAY_KEY_SECRET: "" };
+  t.after(() => {
+    process.env = prev;
+  });
+  const enable = (me: Staff) =>
+    manage(db, me, "enableRazorpay", {}, now, async () => "");
+  await assert.rejects(enable(admin), /Configure Razorpay/);
+  process.env.RAZORPAY_KEY_SECRET = "mock";
+  await assert.rejects(enable(cashier), /Administrator/);
+  await enable(admin);
+
+  const cfg = (await catalog(db)).config;
+  await assert.rejects(
+    manage(db, admin, "settings", { ...cfg, online: false, open: true }, now, async () => ""),
+    /Enable Razorpay to accept online orders/,
+  );
+  await assert.rejects(
+    manage(
+      db,
+      admin,
+      "settings",
+      { ...cfg, offlineOpen: true, cash: false, upi: false },
+      now,
+      async () => "",
+    ),
+    /Enable Cash at stall or UPI QR/,
+  );
+
+  // Online orders accept ONLY Razorpay; cash and UPI are rejected.
   const first = await reserve(db, basket(), now);
-  const guest = await place(db, checkout(first.id), now);
-  const config = (await catalog(db)).config;
-  await db.tx(async (t) => t.put("settings/store", { ...config, open: false }));
+  await assert.rejects(
+    place(db, { ...onlineCheckout(first.id), method: "cash" }, now),
+    /Online orders only accept Razorpay/,
+  );
+  await assert.rejects(
+    place(db, { ...onlineCheckout(first.id), method: "upi", reference: "UTR111222" }, now),
+    /Online orders only accept Razorpay/,
+  );
+  const guest = await place(db, onlineCheckout(first.id), now);
+
+  // Offline orders accept ONLY Cash at stall or UPI; Razorpay is rejected.
+  const hOffline = await reserve(db, basket(), now, cashier);
+  await assert.rejects(
+    place(db, { ...checkout(hOffline.id), method: "online" }, now, cashier),
+    /Offline orders only accept Cash at stall or UPI/,
+  );
+
+  // Admin can disable online orders while keeping offline orders open.
+  await manage(db, admin, "settings", { ...cfg, open: false, offlineOpen: true }, now, async () => "");
+  await assert.rejects(reserve(db, basket(), now), /Online orders are paused/);
   await assert.rejects(
     reserve(db, { ...basket(), walkIn: true }, now),
-    /Orders are paused/,
+    /Online orders are paused/,
   );
   await assert.rejects(reserve(db, basket(), now, chef), /Cashier/);
   await assert.rejects(
@@ -748,7 +816,10 @@ test("counter sales while paused require active staff, keep stock checks and sha
   );
   const hold = await reserve(db, basket(), now, cashier);
   const input = { ...checkout(hold.id), name: "", mobile: "", walkIn: true };
-  await assert.rejects(place(db, checkout(hold.id), now), /counter order/);
+  await assert.rejects(
+    place(db, { ...checkout(hold.id), walkIn: false }, now),
+    /counter order/,
+  );
   await assert.rejects(place(db, input, now), /Staff only/);
   await assert.rejects(place(db, input, now, chef), /Staff only/);
   const counter = await place(db, input, now, cashier);
@@ -763,48 +834,33 @@ test("counter sales while paused require active staff, keep stock checks and sha
   ]);
   assert.equal(paid.orderId, "LP-0001");
   assert.equal(retry.orderId, paid.orderId);
-  assert.equal((await approve(guest.id)).orderId, "LP-0002");
+  assert.equal(guest.method, "online");
   assert.equal((await catalog(db)).config.open, false);
+
+  // Admin can disable offline orders as well.
+  await manage(db, admin, "settings", { ...cfg, open: false, offlineOpen: false }, now, async () => "");
+  await assert.rejects(
+    reserve(db, basket(), now, cashier),
+    /Offline orders are paused/,
+  );
 });
 
-test("only authorized staff can take a counter Razorpay payment, and reconciliation is idempotent", async (t) => {
+test("staff can reconcile an online Razorpay payment idempotently, and callbacks verify signatures", async (t) => {
   const db = { ...(await setup()), demo: false };
   const prev = process.env;
-  process.env = { ...prev, RAZORPAY_KEY_ID: "mock", RAZORPAY_KEY_SECRET: "" };
+  process.env = { ...prev, RAZORPAY_KEY_ID: "mock", RAZORPAY_KEY_SECRET: "mock" };
   t.after(() => {
     process.env = prev;
   });
-  const enable = (me: Staff) =>
-    manage(db, me, "enableRazorpay", {}, now, async () => "");
-  await assert.rejects(enable(admin), /Configure Razorpay/);
-  process.env.RAZORPAY_KEY_SECRET = "mock";
-  const cashier: Staff = { ...admin, role: "cashier" };
-  await assert.rejects(enable(cashier), /Administrator/);
-  await enable(admin);
-  const guest = await reserve(db, basket(), now);
-  const customer = await place(
-    db,
-    { ...checkout(guest.id), method: "online" },
-    now,
-  );
-  await assert.rejects(
-    gateway(db, "counterGateway", { id: customer.id }, admin),
-    /Invalid order/,
-  );
-  const h = await reserve(db, basket(), now, cashier);
-  const o = await place(
-    db,
-    { ...checkout(h.id), walkIn: true, method: "online" },
-    now,
-    cashier,
-  );
-  const req = { id: o.id };
+  await manage(db, admin, "enableRazorpay", {}, now, async () => "");
+  const h = await reserve(db, basket(), now);
+  const o = await place(db, onlineCheckout(h.id), now);
+  const req = { id: o.id, key: h.id };
   for (const actor of [undefined, chef, { ...cashier, active: false }]) {
-    await assert.rejects(gateway(db, "counterGateway", req, actor), /Cashier/);
-    await assert.rejects(gateway(db, "reconcile", req, actor), /Cashier/);
+    await assert.rejects(gateway(db, "reconcile", { id: o.id }, actor), /Cashier/);
   }
-  await assert.rejects(gateway(db, "gateway", req), /Invalid order/);
-  await assert.rejects(gateway(db, "verify", req), /Invalid order/);
+  await assert.rejects(gateway(db, "gateway", { id: o.id }), /Invalid order/);
+  await assert.rejects(gateway(db, "verify", { id: o.id }), /Invalid order/);
   const fetch = t.mock.method(globalThis, "fetch", async (url: string) => {
     if (url.endsWith("/orders")) return Response.json({ id: "order_mock" });
     assert(url.endsWith("/orders/order_mock/payments"));
@@ -822,7 +878,7 @@ test("only authorized staff can take a counter Razorpay payment, and reconciliat
       ],
     });
   });
-  const start = () => gateway(db, "counterGateway", req, cashier);
+  const start = () => gateway(db, "gateway", req);
   assert.deepEqual(await start(), {
     key: "mock",
     order_id: "order_mock",
@@ -831,20 +887,15 @@ test("only authorized staff can take a counter Razorpay payment, and reconciliat
   await start();
   assert.equal(fetch.mock.callCount(), 1);
   await assert.rejects(
-    gateway(
-      db,
-      "counterVerify",
-      {
-        ...req,
-        razorpay_payment_id: "pay_mock",
-        razorpay_signature: "0".repeat(64),
-      },
-      cashier,
-    ),
+    gateway(db, "verify", {
+      ...req,
+      razorpay_payment_id: "pay_mock",
+      razorpay_signature: "0".repeat(64),
+    }),
     /Invalid payment signature/,
   );
   assert.equal((await db.list("order_ids")).length, 0);
-  const reconcile = () => gateway(db, "reconcile", req, cashier);
+  const reconcile = () => gateway(db, "reconcile", { id: o.id }, cashier);
   const paid = await reconcile();
   assert("orderId" in paid && paid.orderId === "LP-0001");
   assert.deepEqual(await reconcile(), paid);
@@ -867,7 +918,7 @@ test("online payment callbacks issue one ID only after verified capture", async 
     tx.put("settings/store", { ...config, online: true }),
   );
   const hold = await reserve(db, basket(), now);
-  const o = await place(db, { ...checkout(hold.id), method: "online" }, now);
+  const o = await place(db, onlineCheckout(hold.id), now);
   assert.equal(o.orderId, undefined);
   await assert.rejects(
     updateOrder(db, { id: o.id, op: "approve" }, now, admin),

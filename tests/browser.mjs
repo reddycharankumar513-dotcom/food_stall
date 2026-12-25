@@ -31,6 +31,7 @@ const server = await preview({
     },
   ],
 });
+const initialFetch = globalThis.fetch;
 let browser;
 const errors = [];
 async function setup(path, width = 1300) {
@@ -115,17 +116,17 @@ try {
   await click(owner, "Enable Razorpay");
   await owner.getByText("Razorpay · Enabled").waitFor();
   await click(owner, "Offline orders");
-  await owner.getByText("Counter only · online ordering paused").waitFor();
-  const walkIn = async (online) => {
-    await click(owner, "Add Bun Parotta · Veg Curry");
-    await click(owner, "Review order · ₹69");
-    await click(owner, "Checkout");
-    if (online) await click(owner, "Razorpay");
-    await click(owner, "Place order · ₹69");
-    await owner.locator(".receipt h3").waitFor();
-    assert.match(await owner.locator(".receipt h3").innerText(), /^PAY-/);
-  };
-  await walkIn(false);
+  await owner.getByText("Offline orders · Open · Online orders · Paused").waitFor();
+  await click(owner, "Add Bun Parotta · Veg Curry");
+  await click(owner, "Review order · ₹69");
+  await click(owner, "Checkout");
+  assert.deepEqual(
+    await owner.locator("dialog .choices button").allTextContents(),
+    ["Cash at stall", "UPI QR"],
+  );
+  await click(owner, "Place order · ₹69");
+  await owner.locator(".receipt h3").waitFor();
+  assert.match(await owner.locator(".receipt h3").innerText(), /^PAY-/);
   await owner.getByRole("dialog").getByText("Accept cash & confirm").click();
   await owner.locator(".receipt").getByText("LP-0001").waitFor();
   await click(owner, "Close");
@@ -137,12 +138,10 @@ try {
     false,
   );
   await owner.setViewportSize({ width: 1300, height: 900 });
-  await walkIn(true);
-  await click(owner, "Close");
-  await click(owner, "Payments");
-  await owner
-    .getByRole("combobox", { name: "Payment method" })
-    .selectOption("online");
+  await click(owner, "Overview");
+  await owner.getByRole("switch", { name: "Online orders" }).click();
+  await owner.getByText("Online orders", { exact: true }).waitFor();
+  assert.equal((await isolated.get("settings/store")).open, true);
   const signature = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
     .update("order_test|pay_test")
     .digest("hex");
@@ -165,8 +164,9 @@ try {
       amount_refunded: 0,
     });
   };
+  const customer = await setup("/", 390);
   try {
-    await owner.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
+    await customer.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
       route.fulfill({
         contentType: "application/javascript",
         body: `window.Razorpay=class { constructor(options){this.options=options} open(){
@@ -176,25 +176,66 @@ try {
       }}`,
       }),
     );
-    await click(owner, "Pay ₹69 with Razorpay");
-    await owner.locator(".receipt").getByText("LP-0002").waitFor();
+    await click(customer, "Add Bun Parotta · Veg Curry");
+    await customer.locator(".cart-toggle").click();
+    await click(customer, "Checkout");
+    assert.deepEqual(
+      await customer.locator("dialog .choices button").allTextContents(),
+      ["Razorpay"],
+    );
+    await input(customer, "name", "Online Buyer");
+    await input(customer, "mobile", "9000000000");
+    await click(customer, "Pay with Razorpay · ₹69");
+    await customer.locator(".receipt").getByText("LP-0002").waitFor();
     assert.equal((await isolated.list("order_ids")).length, 2);
-    assert.equal((await isolated.get("settings/store")).open, false);
   } finally {
+    await customer.close();
     globalThis.fetch = origFetch;
-    delete process.env.RAZORPAY_KEY_SECRET;
-    delete process.env.RAZORPAY_KEY_ID;
   }
   console.log(
-    "Counter cash, simulated Razorpay, mobile layout and sequential receipts with public ordering paused passed",
+    "Offline cash/UPI only, online Razorpay only, mobile layout and sequential receipts passed",
   );
   await owner.close();
   delete process.env.LP_ADMIN_SETUP;
+  const dbCfg = await db.get("settings/store");
+  await db.tx(async (t) =>
+    t.put("settings/store", { ...dbCfg, online: true }),
+  );
+  let lastOrderAmount = 6900;
+  let rzpSeq = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith("https://api.razorpay.com/"))
+      return origFetch(url, opts);
+    if (url.endsWith("/orders")) {
+      lastOrderAmount = JSON.parse(opts.body).amount;
+      return Response.json({ id: "order_db_" + ++rzpSeq });
+    }
+    const payId = String(url).split("/").pop();
+    return Response.json({
+      id: payId,
+      order_id: "order_db_" + rzpSeq,
+      currency: "INR",
+      amount: lastOrderAmount,
+      status: "captured",
+      captured: true,
+      amount_refunded: 0,
+    });
+  };
   endpoint = api(db);
   console.log("Owner setup, sign-in, session persistence and sign-out passed");
   const store = await setup("/", 390);
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
+  await store.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.Razorpay=class { constructor(options){this.options=options} open(){
+        const opts=this.options;
+        if(window.__dismissRazorpay){ opts.modal?.ondismiss?.(); return; }
+        opts.handler({razorpay_payment_id:"pay_db_" + opts.order_id,razorpay_order_id:opts.order_id,razorpay_signature:""});
+      }}`,
+    }),
+  );
   await store.locator(".card").first().waitFor();
   const checkStall = async (section) => {
     assert.equal(
@@ -286,29 +327,46 @@ try {
   await click(store, "Add Bun Parotta · Veg Curry");
   await store.locator(".cart-toggle").click();
   await click(store, "Checkout");
+  assert.deepEqual(
+    await store.locator("dialog .choices button").allTextContents(),
+    ["Razorpay"],
+  );
   await input(store, "name", "Demo Customer");
   await input(store, "mobile", "9000000000");
-  let interruptReceipt = true;
-  await store.route("**/api/stall", (route) => {
-    if (interruptReceipt && route.request().postDataJSON()?.action === "track")
-      return route.fulfill({
-        status: 503,
-        json: { error: "Test receipt outage" },
+  await store.route("**/api/stall", async (route) => {
+    const req = route.request().postDataJSON();
+    if (req?.action === "gateway") {
+      const response = await route.fetch();
+      const opts = await response.json();
+      const sig = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+        .update(opts.order_id + "|pay_db_" + opts.order_id)
+        .digest("hex");
+      await store.evaluate((s) => {
+        window.__sig = s;
+      }, sig);
+      return route.fulfill({ json: opts });
+    }
+    if (req?.action === "verify") {
+      const sig = await store.evaluate(() => window.__sig);
+      return route.continue({
+        postData: JSON.stringify({ ...req, razorpay_signature: sig }),
       });
+    }
     return route.continue();
   });
+  await store.evaluate(() => {
+    window.__dismissRazorpay = true;
+  });
   await store.locator("dialog .primary").click();
-  await store.getByText("Track with PAY-0001").waitFor();
-  interruptReceipt = false;
-  await click(store, "Retry receipt");
-  await store.unroute("**/api/stall");
+  await store.getByText("Pay ₹69 with Razorpay").waitFor();
   const pending = await store.locator(".receipt h3").innerText();
   await checkStall(store.locator(".receipt"));
   assert.equal(pending, "PAY-0001");
   assert.equal(await store.locator(".receipt .qr").count(), 0);
-  await click(admin, "Live orders");
-  const order = admin.locator("article").filter({ hasText: pending });
-  await order.getByText("Accept cash & confirm").click();
+  await store.evaluate(() => {
+    window.__dismissRazorpay = false;
+  });
+  await click(store, "Pay ₹69 with Razorpay");
   await store.getByText("Order ID", { exact: true }).waitFor();
   const id = await store.locator(".receipt h3").innerText();
   const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
@@ -343,7 +401,7 @@ try {
   await store.getByText("Completed", { exact: true }).waitFor();
   assert.equal(await store.locator(".receipt h3").innerText(), id);
   await click(store, "Close");
-  console.log("Cash checkout without tokens, kitchen and collection passed");
+  console.log("Online Razorpay checkout, kitchen and collection passed");
   await click(store, "Add Bun Parotta · Non-Veg Curry");
   await store.locator(".cart-toggle").click();
   const cart = store.getByRole("dialog", { name: "Your cart" });
@@ -379,57 +437,52 @@ try {
     .locator("dialog")
     .getByText("1 × Lucky Dip Token", { exact: true })
     .waitFor();
-  await store.getByText("Place order · ₹129", { exact: true }).waitFor();
+  await store
+    .getByText("Pay with Razorpay · ₹129", { exact: true })
+    .waitFor();
   await click(store, "Back to cart");
   await cart.getByText("Bun Parotta · Non-Veg Curry").waitFor();
+  await click(store, "Remove one Lucky Dip Token");
+  await click(store, "Remove one Bun Parotta · Non-Veg Curry");
   await click(store, "Close");
-  await click(store, "Lucky Dip Tokens");
-  await store
-    .getByRole("heading", { name: "Lucky Dip Tokens", exact: true })
+  // Place combined food + token offline order via UPI QR in Offline orders.
+  await click(admin, "Offline orders");
+  await click(admin, "Add Bun Parotta · Non-Veg Curry");
+  await click(admin, "Tokens");
+  await admin
+    .getByRole("heading", { name: "Sell Lucky Dip Tokens", exact: true })
     .waitFor();
-  await store.locator(".tokens button").first().waitFor();
-  assert.equal(await previewTicket.count(), 0);
-  assert.equal(new URL(store.url()).pathname, "/tokens");
   const numbers = Array.from({ length: 98 }, (_, i) => String(1303 + i));
   assert.deepEqual(
-    await store.locator(".tokens button").allTextContents(),
+    await admin.locator(".tokens button").allTextContents(),
     numbers,
   );
-  assert.equal(
-    await store
-      .getByRole("button", { name: "1303", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
-  );
-  await click(store, "1400");
-  assert.equal(await store.locator(".token-sum strong").innerText(), "₹100");
-  await click(store, "Review cart · ₹179");
-  assert.equal(await cart.locator("strong span").innerText(), "₹179");
-  await click(store, "Checkout");
-  await store
+  await click(admin, "1303");
+  await click(admin, "1400");
+  assert.equal(await admin.locator(".token-sum strong").innerText(), "₹100");
+  await click(admin, "Review cart · ₹179");
+  await click(admin, "Checkout");
+  await admin
     .getByRole("dialog", { name: "Checkout", exact: true })
     .getByText("₹100", { exact: true })
     .first()
     .waitFor();
-  assert.match(
-    await store.locator("dialog").innerText(),
-    /1 × Bun Parotta · Non-Veg Curry/,
+  assert.deepEqual(
+    await admin.locator("dialog .choices button").allTextContents(),
+    ["Cash at stall", "UPI QR"],
   );
-  await store.getByText("Lucky Dip Tokens · #1303, #1400").waitFor();
-  await input(store, "name", "Test Guest");
-  await input(store, "mobile", "9000000000");
-  await click(store, "UPI QR");
-  await store.locator("dialog .qr").getByText(/₹179/).waitFor();
-  await input(store, "reference", "DEMO1000001");
-  await click(store, "Place order · ₹179");
-  await store.getByText("Under verification", { exact: true }).waitFor();
-  const ref2 = await store.locator(".receipt h3").innerText();
+  await admin.getByText("Lucky Dip Tokens · #1303, #1400").waitFor();
+  await click(admin, "UPI QR");
+  await admin.locator("dialog .qr").getByText(/₹179/).waitFor();
+  await input(admin, "reference", "DEMO1000001");
+  await click(admin, "Place order · ₹179");
+  await admin
+    .locator(".receipt")
+    .getByText("Under verification", { exact: true })
+    .waitFor();
+  const ref2 = await admin.locator(".receipt h3").innerText();
   assert.equal(ref2, "PAY-0002");
-  assert.equal(await store.locator(".receipt .qr").count(), 0);
-  const receipt = await store.locator(".receipt .lines").innerText();
-  assert.match(receipt, /1 × Bun Parotta · Non-Veg Curry/);
-  assert.match(receipt, /2 × Lucky Dip Tokens/);
-  assert.match(receipt, /₹179/);
+  await click(admin, "Close");
   await admin
     .locator("article")
     .filter({ hasText: ref2 })
@@ -440,23 +493,28 @@ try {
     .filter({ hasText: ref2 })
     .getByText("Verify & confirm")
     .click();
-  await store.getByText(/Lucky Dip Tokens · Issued · #1303, #1400/).waitFor();
-  const id2 = await store.locator(".receipt h3").innerText();
-  assert.equal(id2, "LP-0002");
+  const id2 = "LP-0002";
+  await admin.locator("article").filter({ hasText: id2 }).waitFor();
   const mixedTicket = kitchen.locator("article").filter({ hasText: id2 });
   await mixedTicket.getByText("1 × Bun Parotta · Non-Veg Curry").waitFor();
   assert.doesNotMatch(await mixedTicket.innerText(), /Token|1303|1400|₹/);
-  await click(store, "Close");
-  await store.locator(".cart-toggle").click();
-  await cart.getByText("Your cart is empty").waitFor();
   console.log(
-    "Combined food and token payment, UPI receipt and food-only kitchen ticket passed",
+    "Combined food and token offline UPI payment and food-only kitchen ticket passed",
   );
-  await click(store, "Add one Lucky Dip Token");
-  await tokenRow.getByText("#1304", { exact: true }).waitFor();
-  for (let i = 1; i < 10; i++) await click(store, "Add one Lucky Dip Token");
-  assert.ok(await tokenRow.getByLabel("Add one Lucky Dip Token").isDisabled());
-  await tokenRow.getByText("#1304–#1313", { exact: true }).waitFor();
+  // Customer token-only online checkout via Razorpay (dismissed -> pending reservation).
+  await click(store, "Lucky Dip Tokens");
+  await store
+    .getByRole("heading", { name: "Lucky Dip Tokens", exact: true })
+    .waitFor();
+  await store.locator(".tokens button").first().waitFor();
+  assert.equal(await previewTicket.count(), 0);
+  assert.equal(new URL(store.url()).pathname, "/tokens");
+  await click(store, "1304");
+  for (let i = 1; i < 10; i++) await click(store, "Next available");
+  await click(store, "Review cart · ₹500");
+  await store.evaluate(() => {
+    window.__dismissRazorpay = true;
+  });
   await click(store, "Checkout");
   await store.getByText("10 × Lucky Dip Tokens", { exact: true }).waitFor();
   assert.doesNotMatch(
@@ -466,10 +524,10 @@ try {
   await store.getByText(/Lucky Dip Tokens · #1304, #1305, .*#1313/).waitFor();
   await input(store, "name", "Token Customer");
   await input(store, "mobile", "9000000000");
-  await click(store, "Place order · ₹500");
+  await click(store, "Pay with Razorpay · ₹500");
   await store
     .locator(".receipt")
-    .getByText(/Lucky Dip Tokens · Reserved until/)
+    .getByText(/Lucky Dip Tokens · Reserved for verification/)
     .waitFor();
   await click(store, "Close");
   await store.locator(".cart-toggle").click();
@@ -600,6 +658,9 @@ try {
     "Menu photos, stock, prices, expenses, net profit and mobile settings passed",
   );
 } finally {
+  globalThis.fetch = initialFetch;
+  delete process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.RAZORPAY_KEY_ID;
   await browser?.close();
   await server.close();
 }

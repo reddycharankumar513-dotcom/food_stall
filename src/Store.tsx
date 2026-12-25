@@ -257,10 +257,16 @@ export default function Store() {
   }
   function track(row?: Recent) {
     setReceipt(row);
-    if (row)
+    if (row) {
+      const savedRow: Recent = {
+        id: row.id,
+        key: row.key,
+        ...(row.orderId && { orderId: row.orderId }),
+      };
       setHistory((prev) =>
-        [row, ...prev.filter((p) => p.id !== row.id)].slice(0, 8),
+        [savedRow, ...prev.filter((p) => p.id !== savedRow.id)].slice(0, 8),
       );
+    }
     open("track");
   }
   const close = () => open("");

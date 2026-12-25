@@ -37,6 +37,7 @@ export async function seedDemo(db: Db) {
     t.put("settings/store", {
       ...emptyConfig,
       open: true,
+      offlineOpen: true,
       location: "Stall 07 · Food Court",
       hours: "5:00 PM – 11:00 PM",
       upi: true,

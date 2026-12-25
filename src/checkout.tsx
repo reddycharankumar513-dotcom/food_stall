@@ -12,6 +12,7 @@ import {
   Check,
 } from "lucide-react";
 import {
+  availableMethods,
   methods,
   receiptNumber,
   foodSubtotal,
@@ -38,7 +39,12 @@ import {
 import { Field, Modal, Notice, Qty, Upload, Brand, StallName } from "./ui";
 import { api, pad, useLive, useTask } from "./client";
 import { tokenOptions, type TokenSelection } from "./tokenOrder";
-export type Recent = { id: string; key: string; orderId?: string };
+export type Recent = {
+  id: string;
+  key: string;
+  orderId?: string;
+  autoPay?: boolean;
+};
 type CartProps = {
   data: Catalog;
   selection: TokenSelection;
@@ -138,14 +144,20 @@ export function Cart({
   const [selected, choose] = useState<number[]>([]);
   const key = useRef(crypto.randomUUID());
   const { error, busy, run } = useTask();
-  const sale = tokenOptions(data, selection);
+  const sale = tokenOptions(data, selection, walkIn);
   const qty = sale.selected.length;
   const now = useTime();
   const items = data.items.filter((i) => i.enabled && cart[i.id] > 0);
   const total = foodSubtotal(items, cart) + sale.total;
   const addonsOnly = items.length > 0 && items.every((i) => i.addon);
+  const channelOpen = walkIn ? s.offlineOpen : s.open;
+  const available = availableMethods(s, walkIn);
   const canCheckout =
-    s.open && !busy && !addonsOnly && (!qty || (sale.canSell && !sale.error));
+    channelOpen &&
+    available.length > 0 &&
+    !busy &&
+    !addonsOnly &&
+    (!qty || (sale.canSell && !sale.error));
   const count = items.reduce((a, i) => a + cart[i.id], 0);
   const eligible =
     !qty && c.active && (!c.drawAt || now < c.drawAt) && total >= c.minimum;
@@ -353,12 +365,26 @@ export function Cart({
             </strong>
             <Notice error={error} />
             {addonsOnly && <small>Add a menu item to check out.</small>}
+            {channelOpen && !available.length && (
+              <small>
+                {walkIn
+                  ? "Enable Cash at stall or UPI QR in Website settings."
+                  : "Online Razorpay payments are currently unavailable."}
+              </small>
+            )}
             <button
               className="primary"
               disabled={!canCheckout}
               onClick={checkout}
             >
-              {s.open ? "Checkout" : "Ordering paused"} <ArrowRight size={18} />
+              {!channelOpen
+                ? walkIn
+                  ? "Offline orders paused"
+                  : "Ordering paused"
+                : !available.length
+                  ? "Payment unavailable"
+                  : "Checkout"}{" "}
+              <ArrowRight size={18} />
             </button>
             <button className="link" onClick={close}>
               Continue shopping
@@ -383,9 +409,14 @@ export function Checkout({
   const sale = hold.kind === "tokens";
   const now = useTime();
   const { error, busy, run } = useTask();
-  const [method, setMethod] = useState<Method>(
-    s.cash ? "cash" : s.upi ? "upi" : "online",
+  const channelOpen = walkIn ? s.offlineOpen : s.open;
+  const available = availableMethods(s, walkIn);
+  const [selectedMethod, setMethod] = useState<Method>(
+    () => available[0] ?? (walkIn ? "cash" : "online"),
   );
+  const method = available.includes(selectedMethod)
+    ? selectedMethod
+    : (available[0] ?? selectedMethod);
   const [proof, upload] = useState("");
   function place(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -403,7 +434,12 @@ export function Checkout({
         key: hold.id,
         proof: method === "upi" ? proof : "",
       });
-      complete({ id: order.id, key: hold.id, orderId: order.orderId });
+      complete({
+        id: order.id,
+        key: hold.id,
+        orderId: order.orderId,
+        autoPay: method === "online",
+      });
     });
   }
   const time = Math.min(
@@ -486,19 +522,24 @@ export function Checkout({
         <fieldset>
           <legend>Payment method</legend>
           <div className="choices">
-            {(Object.keys(methods) as Method[])
-              .filter((m) => s[m])
-              .map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={method === m}
-                  onClick={() => setMethod(m)}
-                >
-                  {methods[m]}
-                </button>
-              ))}
+            {available.map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={method === m}
+                onClick={() => setMethod(m)}
+              >
+                {methods[m]}
+              </button>
+            ))}
           </div>
+          {!available.length && (
+            <small className="low">
+              {walkIn
+                ? "Enable Cash at stall or UPI QR in Website settings."
+                : "Razorpay is unavailable for online orders right now."}
+            </small>
+          )}
         </fieldset>
         {method === "upi" && s.upi && (
           <div className="stack soft">
@@ -546,12 +587,19 @@ export function Checkout({
             once the cashier confirms payment.
           </p>
         )}
-        {method === "online" && (
-          <p>Continue to secure payment from your receipt.</p>
+        {method === "online" && available.includes("online") && (
+          <p>Razorpay checkout will open immediately after placing your order.</p>
         )}
         <Notice error={error} />
-        <button disabled={busy || !time || !s[method]} className="primary">
-          {busy ? "Placing order…" : "Place order · " + money(hold.total)}
+        <button
+          disabled={busy || !time || !channelOpen || !available.includes(method)}
+          className="primary"
+        >
+          {busy
+            ? "Placing order…"
+            : method === "online"
+              ? "Pay with Razorpay · " + money(hold.total)
+              : "Place order · " + money(hold.total)}
         </button>
         <button type="button" disabled={busy} className="link" onClick={back}>
           Back to cart
@@ -736,6 +784,7 @@ export function Track({
 }) {
   const { error, busy, run } = useTask();
   const [paying, setPaying] = useState(false);
+  const autoPaid = useRef("");
   const {
     data,
     refresh,
@@ -752,6 +801,26 @@ export function Track({
     )
       select({ ...current, orderId: data.orderId });
   }, [current, data, select]);
+  useEffect(() => {
+    if (
+      !current?.autoPay ||
+      autoPaid.current === current.id ||
+      data?.id !== current.id ||
+      data.method !== "online" ||
+      data.stage !== "Pending payment"
+    )
+      return;
+    autoPaid.current = current.id;
+    void run(async () => {
+      setPaying(true);
+      try {
+        await payRazorpay(current);
+      } finally {
+        setPaying(false);
+        await refresh();
+      }
+    });
+  }, [current, data, refresh]);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);

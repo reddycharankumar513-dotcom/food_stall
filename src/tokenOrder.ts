@@ -6,11 +6,14 @@ export type TokenSelection = readonly [number[], (numbers: number[]) => void];
 export function tokenOptions(
   data: Catalog,
   [selected, setSelected]: TokenSelection,
+  walkIn = false,
 ) {
   const settings = data.tokenSales;
   const numbers = tokenNumbers(settings);
   const blocked = new Map(data.numberedTokens.map((t) => [t.number, t.state]));
-  const canSell = settings.active && data.config.open;
+  const canSell =
+    settings.active &&
+    (walkIn ? data.config.offlineOpen : data.config.open);
   const total = selected.length * tokenPrice;
   const next = numbers.find((n) => !blocked.has(n) && !selected.includes(n));
   const conflict = selected.find((n) => blocked.has(n) || !numbers.includes(n));

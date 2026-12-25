@@ -183,10 +183,12 @@ function ItemForm({
 }
 function Website({
   config,
+  razorpayConfigured,
   save,
   busy,
 }: {
   config: Config;
+  razorpayConfigured: boolean;
   save: Save;
   busy: boolean;
 }) {
@@ -199,11 +201,12 @@ function Website({
     upiId: "Merchant UPI ID",
   };
   const switches = {
-    open: "Accept orders",
+    open: "Online orders",
+    offlineOpen: "Offline orders",
     pickupRequired: "Require pickup time",
-    cash: "Cash",
-    upi: "Manual UPI",
-    online: "Razorpay",
+    online: "Razorpay (Online orders)",
+    cash: "Cash at stall (Offline orders)",
+    upi: "UPI QR (Offline orders)",
   };
   return (
     <form
@@ -223,6 +226,12 @@ function Website({
           />
         ))}
       </div>
+      <small>
+        Online orders use Razorpay only. Offline (counter) orders use Cash at
+        stall and UPI QR.
+        {!razorpayConfigured &&
+          " Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server to enable Razorpay."}
+      </small>
       <div className="pair">
         {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
           <Field label={fields[k]} key={k}>
@@ -661,7 +670,13 @@ export default function Settings({ page, data, refresh }: PanelProps) {
         </Modal>
       )}
       {page === "Website settings" && (
-        <Website config={data.config} save={save} busy={busy} />
+        <Website
+          key={revision}
+          config={data.config}
+          razorpayConfigured={data.razorpayConfigured}
+          save={save}
+          busy={busy}
+        />
       )}
       {page === "Expenses" && (
         <>

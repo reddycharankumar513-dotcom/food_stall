@@ -74,10 +74,11 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
       staff && order ? { number, state, order } : { number, state },
     ),
     items,
-    config:
-      config.online && !gatewayEnabled(store)
-        ? { ...config, online: false }
-        : config,
+    config: {
+      ...config,
+      offlineOpen: config.offlineOpen ?? true,
+      online: config.online && gatewayEnabled(store),
+    },
     campaign,
     tokens,
     categories: cats
@@ -189,27 +190,34 @@ export async function manage(
       check(gatewayEnabled(db), "Configure Razorpay server keys first.");
       const cfg = await readConfig(t);
       t.put("settings/store", { ...cfg, online: true });
-      detail = "Razorpay enabled for the menu and counter";
+      detail = "Razorpay enabled for online orders";
     } else if (action === "settings") {
       const cfg = v.config.parse(input);
       check(
-        !cfg.open || cfg.cash || cfg.upi || cfg.online,
-        "Enable a payment method.",
+        !cfg.online || gatewayEnabled(db),
+        "Configure Razorpay server keys first.",
+      );
+      check(
+        !cfg.open || cfg.online,
+        "Enable Razorpay to accept online orders.",
+      );
+      check(
+        !cfg.offlineOpen || cfg.cash || cfg.upi,
+        "Enable Cash at stall or UPI QR to accept offline orders.",
       );
       check(
         !cfg.upi || /^[\w.-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(cfg.upiId),
         "Enter a valid UPI ID.",
-      );
-      check(
-        !cfg.online || gatewayEnabled(db),
-        "Configure Razorpay server keys first.",
       );
       t.put("settings/store", {
         ...cfg,
         logo: photo(t, cfg.logo),
         qr: photo(t, cfg.qr),
       });
-      detail = cfg.open ? "Ordering open" : "Ordering paused";
+      detail = [
+        cfg.open ? "Online open" : "Online paused",
+        cfg.offlineOpen ? "Offline open" : "Offline paused",
+      ].join(" · ");
     } else if (action === "partner") {
       const { key: id, name, amount } = v.partner.parse(input);
       if (await t.get("partners/" + id)) return { ok: true };

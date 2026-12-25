@@ -117,6 +117,7 @@ export const config = z.object({
   contact: text,
   announcement: text,
   open: bool,
+  offlineOpen: bool.default(true),
   maxQty: number.min(1).max(100),
   upiId: text,
   qr: image,

@@ -10,6 +10,7 @@ type Props = {
   foodTotal: number;
   review: () => void;
   close?: () => void;
+  walkIn?: boolean;
 };
 
 export function TokenShop({
@@ -18,6 +19,7 @@ export function TokenShop({
   foodTotal,
   review,
   close,
+  walkIn = false,
 }: Props) {
   const settings = data.tokenSales;
   const {
@@ -31,7 +33,7 @@ export function TokenShop({
     pick,
     clear,
     error,
-  } = tokenOptions(data, selection);
+  } = tokenOptions(data, selection, walkIn);
   const content = (
     <div className={"token-shop" + (close ? " counter-mode" : "")}>
       <div className="token-heading">

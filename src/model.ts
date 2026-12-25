@@ -4,6 +4,12 @@ export const methods = {
   online: "Razorpay",
 };
 export type Method = keyof typeof methods;
+export const onlineMethods: readonly Method[] = ["online"];
+export const offlineMethods: readonly Method[] = ["cash", "upi"];
+export function availableMethods(config: Config, walkIn: boolean): Method[] {
+  const allowed = walkIn ? offlineMethods : onlineMethods;
+  return allowed.filter((m) => config[m]);
+}
 export type Role = "admin" | "cashier" | "kitchen";
 export type Staff = { id: string; email: string; role: Role; active: boolean };
 export const stages = [
@@ -47,6 +53,7 @@ export type Config = {
   contact: string;
   announcement: string;
   open: boolean;
+  offlineOpen: boolean;
   maxQty: number;
   upiId: string;
   qr: string;
@@ -249,6 +256,7 @@ export const emptyConfig: Config = {
   contact: "",
   announcement: "",
   open: false,
+  offlineOpen: false,
   maxQty: 12,
   upiId: "",
   qr: "",

@@ -50,7 +50,8 @@ export function Counter({
   const food = data.items.filter((i) => !i.addon && i.enabled);
   const qty = Object.values(cart).reduce((sum, n) => sum + n, 0);
   const total = foodSubtotal(data.items, cart) + tokens * tokenPrice;
-  const payment = data.config.cash || data.config.upi || data.config.online;
+  const offlineOpen = data.config.offlineOpen;
+  const payment = data.config.cash || data.config.upi;
   return (
     <section className="counter stack no-print" aria-label="Counter sales">
       <div className="metrics">
@@ -65,9 +66,8 @@ export function Counter({
         <div className="row flex-wrap">
           <h3>New counter order</h3>
           <small>
-            {data.config.open
-              ? "Online ordering is open"
-              : "Counter only · online ordering paused"}
+            Offline orders · {offlineOpen ? "Open" : "Paused"} · Online orders
+            · {data.config.open ? "Open" : "Paused"}
           </small>
         </div>
         <div className="counter-menu">
@@ -98,14 +98,25 @@ export function Counter({
           })}
         </div>
         {!food.length && <p>No food items are enabled.</p>}
+        {!offlineOpen && (
+          <p className="warning">
+            Offline orders are paused. Enable Offline orders in Website settings
+            or Overview before selling at the counter.
+          </p>
+        )}
         {!payment && (
           <p className="warning">
-            Enable a payment method in Website settings before selling.
+            Enable Cash at stall or UPI QR in Website settings before selling
+            offline.
           </p>
         )}
         <div className="toolbar counter-total">
           {data.tokenSales.active && (
-            <button className="secondary" onClick={chooseTokens}>
+            <button
+              className="secondary"
+              disabled={!offlineOpen}
+              onClick={chooseTokens}
+            >
               <Ticket size={17} />
               Tokens{tokens > 0 && " · " + tokens}
             </button>
@@ -117,7 +128,7 @@ export function Counter({
           )}
           <button
             className="primary"
-            disabled={!payment || !total}
+            disabled={!offlineOpen || !payment || !total}
             onClick={review}
           >
             <ShoppingBag size={18} />
@@ -151,14 +162,12 @@ export function PaymentStatus({
         </b>
         <p>
           {active
-            ? "Choose Razorpay at checkout. For a walk-in, open payment here or on the receipt."
+            ? "Enabled for online orders. Offline orders accept Cash at stall and UPI QR."
             : !admin
-              ? "Ask the stall owner to enable Razorpay."
-              : data.demo
-                ? "Live payments are unavailable in the demo."
-                : ready
-                  ? "Enable Razorpay for both counter and customer orders."
-                  : "Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel and redeploy. Keep the secret private."}
+              ? "Ask the stall owner to enable Razorpay for online orders."
+              : ready
+                ? "Enable Razorpay to accept online orders."
+                : "Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in .env.local or Vercel and restart/redeploy. Keep the secret private."}
         </p>
         <small>
           Confirmed payments receive the next order ID in the LP series.

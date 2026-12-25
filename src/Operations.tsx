@@ -91,10 +91,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   const seen = useRef(new Set<string>());
   const { run, busy, error, fail } = useTask();
   const walkIns = data.orders.filter((o) => o.walkIn);
-  // Staff reservations are authorized separately from the public opening switch.
-  const counterData = kitchen
-    ? data
-    : { ...data, config: { ...data.config, open: true } };
+  const counterData = data;
   const changeQty = (id: string, n: number) =>
     count((current) => ({ ...current, [id]: n }));
   const active = data.orders.filter((o) =>
@@ -299,7 +296,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             void run(async () => {
               if (
                 !window.confirm(
-                  "Enable Razorpay for customer and counter orders?",
+                  "Enable Razorpay for online orders?",
                 )
               )
                 return;
@@ -366,12 +363,20 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         ) : (
           <>
             {!offline && (
-              <button className="primary" onClick={() => open("new")}>
+              <button
+                className="primary"
+                disabled={!data.config.offlineOpen}
+                onClick={() => open("new")}
+              >
                 + Walk-in order
               </button>
             )}
             {!offline && (
-              <button className="secondary" onClick={() => open("tokens")}>
+              <button
+                className="secondary"
+                disabled={!data.config.offlineOpen}
+                onClick={() => open("tokens")}
+              >
                 Sell {tokenTitle}
               </button>
             )}
@@ -535,6 +540,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       )}
       {modal === "tokens" && (
         <TokenShop
+          walkIn
           data={counterData}
           close={close}
           selection={selection}

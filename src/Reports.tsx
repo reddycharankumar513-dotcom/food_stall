@@ -11,13 +11,27 @@ import {
 } from "recharts";
 import { dateIST, money, itemLabel } from "./model";
 import { series, summary } from "./accounting";
-import { csv } from "./client";
-import { Field } from "./ui";
+import { api, csv, useTask } from "./client";
+import { Field, Notice, Switch } from "./ui";
 import type { PanelProps } from "./Staff";
-export default function Reports({ data, page }: PanelProps) {
+export default function Reports({ data, page, refresh }: PanelProps) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [group, choose] = useState(page === "Overview" ? "Hourly" : "Daily");
+  const { busy, error, run } = useTask();
+  const isAdmin = data.me.role === "admin";
+  function toggleChannel(field: "open" | "offlineOpen", value: boolean) {
+    void run(async () => {
+      await api("settings", {
+        ...data.config,
+        [field]: value,
+        ...(field === "open" && value && data.razorpayConfigured
+          ? { online: true }
+          : {}),
+      });
+      await refresh();
+    });
+  }
   const from = start ? Date.parse(start + "T00:00:00+05:30") : 0;
   const to = end ? Date.parse(end + "T00:00:00+05:30") + 86400000 : Infinity;
   const s = summary(data.orders, data.expenses, from, to);
@@ -128,12 +142,40 @@ export default function Reports({ data, page }: PanelProps) {
       </div>
       {page === "Overview" && (
         <div className="panel stack">
-          <div className="row">
+          <div className="row flex-wrap">
             <h3>Stall right now</h3>
-            <span className="status">
-              {data.config.open ? "Open for orders" : "Orders paused"}
-            </span>
+            <div className="toolbar">
+              {isAdmin ? (
+                <>
+                  <Switch
+                    label="Online orders"
+                    value={data.config.open}
+                    onChange={(v) => toggleChannel("open", v)}
+                  />
+                  <Switch
+                    label="Offline orders"
+                    value={data.config.offlineOpen}
+                    onChange={(v) => toggleChannel("offlineOpen", v)}
+                  />
+                </>
+              ) : (
+                <>
+                  <span className="status">
+                    Online: {data.config.open ? "Open" : "Paused"}
+                  </span>
+                  <span className="status">
+                    Offline: {data.config.offlineOpen ? "Open" : "Paused"}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
+          <Notice error={error} />
+          <small>
+            Online orders use Razorpay. Offline orders use Cash at stall and UPI
+            QR.
+          </small>
+          {busy && <small>Updating order settings…</small>}
           <div className="toolbar">
             {[
               "Pending payment",
