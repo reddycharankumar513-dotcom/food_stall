@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { shareSummary, entryLabels } from "../src/partnerLedger.js";
-import { menuCategory, itemLabel } from "../src/model.js";
+import { menuCategory, itemLabel, productKey } from "../src/model.js";
 import type {
   Catalog,
   Entry,
@@ -131,6 +131,8 @@ export async function manage(
   check(me.role === "admin", "Administrator access required.", 403);
   const userId =
     action === "staff" ? await resolveUser(v.staff.parse(input).email) : "";
+  const existingMenu =
+    action === "saveItem" ? await db.list<Item>("menu_items") : [];
   return db.tx(async (t) => {
     let detail = "";
     if (action === "saveItem") {
@@ -138,6 +140,42 @@ export async function manage(
       const id = item.id || randomUUID();
       const prior = await t.get<Item>(itemPath(id, item.addon));
       check(!item.id || prior, "Item removed.");
+      const matchingProductId = !item.addon
+        ? existingMenu.find(
+            (other) =>
+              other.id !== id &&
+              other.category === item.category &&
+              other.name.trim().toLowerCase() ===
+                item.name.trim().toLowerCase() &&
+              other.productId,
+          )?.productId
+        : undefined;
+      const productId =
+        prior?.productId ||
+        item.productId ||
+        matchingProductId ||
+        (!item.addon
+          ? (item.category.trim().toLowerCase() + "-" + item.name.trim().toLowerCase())
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-|-$/g, "") || id
+          : undefined);
+      if (!item.addon) {
+        const key = productKey({ ...item, productId });
+        const duplicate = existingMenu.find(
+          (other) =>
+            other.id !== id &&
+            productKey(other) === key &&
+            other.veg === item.veg,
+        );
+        check(
+          !duplicate,
+          "A " +
+            (item.veg ? "Veg" : "Non-Veg") +
+            " variant for " +
+            item.name +
+            " already exists.",
+        );
+      }
       if (
         prior &&
         previousStock !== undefined &&
@@ -149,7 +187,12 @@ export async function manage(
         );
         item.stock = prior.stock;
       }
-      setItem(t, { ...item, id, image: photo(t, item.image) });
+      setItem(t, {
+        ...item,
+        id,
+        ...(productId && { productId }),
+        image: photo(t, item.image),
+      });
       detail = itemLabel(item) + " · " + item.stock + " in stock";
     } else if (action === "deleteItem") {
       const { id, addon } = v.itemId.parse(input);

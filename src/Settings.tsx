@@ -5,6 +5,7 @@ import {
   hasVegPair,
   itemLabel,
   money,
+  productKey,
   unit,
   when,
   type Config,
@@ -85,6 +86,7 @@ function ItemForm({
     save("saveItem", {
       ...f,
       id: item.id || undefined,
+      ...(item.productId && { productId: item.productId }),
       addon: item.addon,
       image,
       stock: +f.stock,
@@ -392,6 +394,26 @@ export default function Settings({ page, data, refresh }: PanelProps) {
                   <button className="secondary" onClick={() => setEdit(i)}>
                     Edit
                   </button>
+                  {!inventory && !addon && !hasVegPair(data.items, i) && (
+                    <button
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        setEdit({
+                          ...i,
+                          id: "",
+                          veg: !i.veg,
+                          productId:
+                            i.productId ||
+                            productKey(i)
+                              .replace(/[^a-z0-9]+/g, "-")
+                              .replace(/^-|-$/g, ""),
+                        })
+                      }
+                    >
+                      + {i.veg ? "Non-Veg" : "Veg"} variant
+                    </button>
+                  )}
                 <button
                   disabled={busy}
                   className="secondary"

@@ -208,7 +208,7 @@ try {
   assert.equal((await isolated.get("settings/store")).open, true);
   const customer = await setup("/", 390, routePayuPage);
   try {
-    await click(customer, "Add Bun Parotta · Veg Curry");
+    await click(customer, "Add to Cart Bun Parotta · Veg Curry");
     await customer.locator(".cart-toggle").click();
     await click(customer, "Checkout");
     await customer.locator("dialog .choices button").first().waitFor();
@@ -338,10 +338,22 @@ try {
     0,
   );
   await search.clear();
-  await click(store, "Add Killi Parotta · Veg Curry");
-  await click(store, "Add Killi Parotta · Non-Veg Curry");
+  const killiCard = store.locator(".card").filter({ hasText: "Killi Parotta" });
+  const killiRadios = killiCard.locator('[role="radio"]');
+  assert.equal(await killiRadios.count(), 2);
+  assert.equal(await killiRadios.nth(0).getAttribute("aria-checked"), "true");
+  assert.match(await killiRadios.nth(0).innerText(), /Veg Curry/);
+  assert.match(await killiRadios.nth(1).innerText(), /Non-Veg Curry/);
+  await click(store, "Increase quantity for Killi Parotta · Veg Curry");
+  await killiCard.getByText("Add to Cart · ₹398", { exact: true }).waitFor();
+  await click(store, "Add to Cart Killi Parotta · Veg Curry");
+  await killiCard.getByText("2 in cart").waitFor();
+  await killiRadios.nth(1).click();
+  assert.equal(await killiRadios.nth(1).getAttribute("aria-checked"), "true");
+  await click(store, "Add to Cart Killi Parotta · Non-Veg Curry");
   await store.locator(".cart-toggle").click();
-  assert.equal(await store.locator("dialog strong span").innerText(), "₹398");
+  assert.equal(await store.locator("dialog strong span").innerText(), "₹597");
+  await click(store, "Remove one Killi Parotta · Veg Curry");
   await click(store, "Remove one Killi Parotta · Veg Curry");
   await click(store, "Remove one Killi Parotta · Non-Veg Curry");
   await click(store, "Close");
@@ -350,7 +362,7 @@ try {
   assert.equal(await store.locator(".card").count(), 1);
   await click(store, "Unsave Bun Parotta");
   await click(store, "All Items");
-  await click(store, "Add Bun Parotta · Veg Curry");
+  await click(store, "Add to Cart Bun Parotta · Veg Curry");
   await store.locator(".cart-toggle").click();
   await click(store, "Checkout");
   await store.locator("dialog .choices button").first().waitFor();

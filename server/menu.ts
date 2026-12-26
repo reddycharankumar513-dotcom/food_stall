@@ -107,6 +107,7 @@ export function defaultMeals(stock: number) {
         ...base,
         category: dish.category ?? base.category,
         id: dish.category ? dish.id : dish.id + (veg ? "-veg" : "-nonveg"),
+        productId: dish.id,
         name: dish.name,
         description: dish.description,
         price: (veg ? dish.veg : dish.nonVeg!) * 100,

@@ -63,6 +63,7 @@ export const track = z.object({
 });
 export const item = z.object({
   id: id.optional(),
+  productId: id.optional(),
   name: field.max(60),
   description: text,
   price: number.min(100),

@@ -17,6 +17,8 @@ import {
   Phone,
   ShoppingBasket,
   Tag,
+  Plus,
+  Minus,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -24,6 +26,7 @@ import {
   foodSubtotal,
   choiceLabel,
   itemLabel,
+  productKey,
   unit,
   type Item,
   type Catalog,
@@ -138,14 +141,11 @@ function Hero({
     </section>
   );
 }
-// Group same-dish choices (e.g. Veg and Non-Veg) into one card while keeping IDs independent.
+// Group same-dish choices (e.g. Veg and Non-Veg) into one card while keeping variant IDs independent.
 function groupDishes(items: Item[]) {
   const groups = new Map<string, Item[]>();
   for (const item of items) {
-    const key = JSON.stringify([
-      item.category,
-      item.name.trim().toLowerCase(),
-    ]);
+    const key = productKey(item);
     const group = groups.get(key);
     if (group) group.push(item);
     else groups.set(key, [item]);
@@ -165,6 +165,235 @@ function groupDishes(items: Item[]) {
       paired: sorted.length > 1 || sorted.some((i) => i.curry),
     };
   });
+}
+function ProductCard({
+  item,
+  paired,
+  choices,
+  index,
+  liked,
+  toggleSave,
+  cart,
+  totalCount,
+  maxQty,
+  open,
+  change,
+}: {
+  item: Item;
+  paired: boolean;
+  choices: Item[];
+  index: number;
+  liked: boolean;
+  toggleSave: () => void;
+  cart: Basket;
+  totalCount: number;
+  maxQty: number;
+  open: boolean;
+  change: (id: string, n: number) => void;
+}) {
+  const [selectedId, setSelectedId] = useState(
+    () => choices.find((c) => c.stock > 0)?.id ?? choices[0]?.id ?? "",
+  );
+  const [draftQty, setDraftQty] = useState(1);
+  const active =
+    choices.find((c) => c.id === selectedId && (c.stock > 0 || !open)) ??
+    choices.find((c) => c.stock > 0) ??
+    choices[0];
+  if (!active) return null;
+
+  const photo = active.image || item.image || "/mark.svg";
+  const desc = active.description || item.description;
+  const badge = active.badge || item.badge;
+
+  if (!paired) {
+    const qty = cart[active.id] || 0;
+    return (
+      <article className="card">
+        <div className="photo">
+          <img
+            src={photo}
+            loading={index < 4 ? "eager" : "lazy"}
+            alt={item.name}
+          />
+          {badge && (
+            <span
+              className={"badge " + (item.category === "Combos" ? "combo" : "")}
+            >
+              {item.category === "Combos" ? (
+                <Tag size={14} />
+              ) : (
+                <Flame size={14} fill="currentColor" />
+              )}
+              {badge}
+            </span>
+          )}
+          <button
+            className="save"
+            aria-pressed={liked}
+            aria-label={(liked ? "Unsave " : "Save ") + item.name}
+            onClick={toggleSave}
+          >
+            <Heart size={18} fill={liked ? "currentColor" : "none"} />
+          </button>
+        </div>
+        <div className="card-body">
+          <h3>
+            <FoodLabel item={active} />
+            {item.name}
+          </h3>
+          <p>{desc}</p>
+          <div className="row">
+            <div>
+              <b className="price">{money(unit(active))}</b>{" "}
+              {active.discount > 0 && <del>{money(active.price)}</del>}
+            </div>
+            {active.stock && open ? (
+              <Qty
+                count={qty}
+                max={Math.min(active.stock, qty + maxQty - totalCount)}
+                name={itemLabel(active)}
+                change={(n) => change(active.id, n)}
+              />
+            ) : (
+              <span className="muted">{open ? "Sold out" : "Paused"}</span>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  const inCart = cart[active.id] || 0;
+  const maxAddable = open
+    ? Math.max(0, Math.min(active.stock - inCart, maxQty - totalCount))
+    : 0;
+  const qty = maxAddable > 0 ? Math.min(Math.max(1, draftQty), maxAddable) : 0;
+  const anyStock = choices.some((c) => c.stock > 0);
+  const label = itemLabel(active, paired);
+
+  return (
+    <article className="card card-unified">
+      <div className="photo">
+        <img
+          src={photo}
+          loading={index < 4 ? "eager" : "lazy"}
+          alt={item.name}
+        />
+        {badge && (
+          <span
+            className={"badge " + (item.category === "Combos" ? "combo" : "")}
+          >
+            {item.category === "Combos" ? (
+              <Tag size={14} />
+            ) : (
+              <Flame size={14} fill="currentColor" />
+            )}
+            {badge}
+          </span>
+        )}
+        <button
+          className="save"
+          aria-pressed={liked}
+          aria-label={(liked ? "Unsave " : "Save ") + item.name}
+          onClick={toggleSave}
+        >
+          <Heart size={18} fill={liked ? "currentColor" : "none"} />
+        </button>
+      </div>
+      <div className="card-body">
+        <h3>{item.name}</h3>
+        <p>{desc}</p>
+        <div
+          className="variant-list"
+          role="radiogroup"
+          aria-label={item.name + " options"}
+        >
+          {choices.map((choice) => {
+            const available = open && choice.stock > 0;
+            const selected = active.id === choice.id;
+            const variantInCart = cart[choice.id] || 0;
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={!available}
+                className={
+                  "variant-option curry-choice" +
+                  (selected ? " selected" : "") +
+                  (!available ? " unavailable" : "")
+                }
+                onClick={() => {
+                  setSelectedId(choice.id);
+                  setDraftQty(1);
+                }}
+              >
+                <span className="variant-meta">
+                  <span className="variant-radio" aria-hidden="true" />
+                  <FoodLabel item={choice} />
+                  <span className="curry-name">{choiceLabel(choice)}</span>
+                </span>
+                <span className="variant-pricing">
+                  <b className="price">{money(unit(choice))}</b>
+                  {choice.discount > 0 && <del>{money(choice.price)}</del>}
+                  <small className={available ? "variant-stock" : "muted"}>
+                    {!open
+                      ? "Paused"
+                      : !choice.stock
+                        ? "Sold out"
+                        : variantInCart > 0
+                          ? `${variantInCart} in cart`
+                          : "Available"}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="variant-actions">
+          <div className="qty">
+            <button
+              type="button"
+              aria-label={"Decrease quantity for " + label}
+              disabled={!qty || qty <= 1}
+              onClick={() => setDraftQty(Math.max(1, qty - 1))}
+            >
+              <Minus size={16} />
+            </button>
+            <span aria-label={"Quantity for " + label}>{qty || 0}</span>
+            <button
+              type="button"
+              aria-label={"Increase quantity for " + label}
+              disabled={!qty || qty >= maxAddable}
+              onClick={() => setDraftQty(Math.min(maxAddable, qty + 1))}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+          <button
+            type="button"
+            className="add-to-cart"
+            disabled={!open || !anyStock || maxAddable <= 0}
+            aria-label={"Add to Cart " + label}
+            onClick={() => {
+              if (!qty) return;
+              change(active.id, inCart + qty);
+              setDraftQty(1);
+            }}
+          >
+            {!open
+              ? "Paused"
+              : !active.stock
+                ? "Sold out"
+                : maxAddable <= 0
+                  ? "Max in cart"
+                  : `Add to Cart · ${money(unit(active) * qty)}`}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
 }
 export default function Store() {
   const { data, error, refresh } = useLive<Catalog>("store", () =>
@@ -352,93 +581,29 @@ export default function Store() {
               </div>
               <div className="food-grid">
                 {list.map(({ item, all, paired, choices }, index) => {
+                  const allIds = new Set(all.map((i) => i.id));
                   const liked = all.some((i) => saved.includes(i.id));
                   return (
-                    <article key={item.id} className="card">
-                      <div className="photo">
-                        <img
-                          src={item.image || "/mark.svg"}
-                          loading={index < 4 ? "eager" : "lazy"}
-                          alt={item.name}
-                        />
-                        {item.badge && (
-                          <span
-                            className={
-                              "badge " +
-                              (item.category === "Combos" ? "combo" : "")
-                            }
-                          >
-                            {item.category === "Combos" ? (
-                              <Tag size={14} />
-                            ) : (
-                              <Flame size={14} fill="currentColor" />
-                            )}
-                            {item.badge}
-                          </span>
-                        )}
-                        <button
-                          className="save"
-                          aria-pressed={liked}
-                          aria-label={(liked ? "Unsave " : "Save ") + item.name}
-                          onClick={() =>
-                            setSaved(
-                              liked
-                                ? saved.filter((id) => id !== item.id)
-                                : [...saved, item.id],
-                            )
-                          }
-                        >
-                          <Heart
-                            size={18}
-                            fill={liked ? "currentColor" : "none"}
-                          />
-                        </button>
-                      </div>
-                      <div className="card-body">
-                        <h3>
-                          {!paired && <FoodLabel item={item} />}
-                          {item.name}
-                        </h3>
-                        <p>{item.description}</p>
-                        {choices.map((choice) => {
-                          const qty = cart[choice.id] || 0;
-                          return (
-                            <div
-                              className={paired ? "curry-choice" : "row"}
-                              key={choice.id}
-                            >
-                              {paired && (
-                                <span className="curry-name">
-                                  <FoodLabel item={choice} />
-                                  {choiceLabel(choice)}
-                                </span>
-                              )}
-                              <div>
-                                <b className="price">{money(unit(choice))}</b>{" "}
-                                {choice.discount > 0 && (
-                                  <del>{money(choice.price)}</del>
-                                )}
-                              </div>
-                              {choice.stock && s.open ? (
-                                <Qty
-                                  count={qty}
-                                  max={Math.min(
-                                    choice.stock,
-                                    qty + s.maxQty - count,
-                                  )}
-                                  name={itemLabel(choice, paired)}
-                                  change={(n) => change(choice.id, n)}
-                                />
-                              ) : (
-                                <span className="muted">
-                                  {s.open ? "Sold out" : "Paused"}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </article>
+                    <ProductCard
+                      key={productKey(item)}
+                      item={item}
+                      paired={paired}
+                      choices={choices}
+                      index={index}
+                      liked={liked}
+                      toggleSave={() =>
+                        setSaved(
+                          liked
+                            ? saved.filter((id) => !allIds.has(id))
+                            : [...saved, item.id],
+                        )
+                      }
+                      cart={cart}
+                      totalCount={count}
+                      maxQty={s.maxQty}
+                      open={s.open}
+                      change={change}
+                    />
                   );
                 })}
               </div>

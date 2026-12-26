@@ -133,10 +133,16 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
     position: 20,
   };
   await manage(db, admin, "saveItem", { ...chilliBase, name: "Chilli Parotta", price: 9000, veg: true }, now, async () => "");
+  await assert.rejects(
+    manage(db, admin, "saveItem", { ...chilliBase, name: "chilli parotta", price: 9500, veg: true }, now, async () => ""),
+    /Veg variant for chilli parotta already exists/,
+  );
   await manage(db, admin, "saveItem", { ...chilliBase, name: "chilli parotta", price: 11000, veg: false }, now, async () => "");
   const pairedCatalog = (await catalog(db)).items;
   const vegChilli = pairedCatalog.find((i) => i.name === "Chilli Parotta" && i.veg)!;
   const nvChilli = pairedCatalog.find((i) => i.name === "chilli parotta" && !i.veg)!;
+  assert.equal(vegChilli.productId, "parottas-chilli-parotta");
+  assert.equal(nvChilli.productId, "parottas-chilli-parotta");
   assert.equal(hasVegPair(pairedCatalog, vegChilli), true);
   assert.equal(itemLabel(vegChilli, true), "Chilli Parotta · Veg");
   assert.equal(itemLabel(nvChilli, true), "chilli parotta · Non-Veg");

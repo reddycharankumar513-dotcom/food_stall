@@ -623,7 +623,7 @@ footer {
   display: inline-grid;
   place-items: center;
   border: 1.6px solid currentColor;
-  color: #bb3925;
+  color: #7c3f1c;
   flex: none;
   width: 15px;
   height: 15px;
@@ -649,13 +649,77 @@ footer {
 .card-body > .row {
   margin-top: 9px;
 }
-.curry-choice {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.variant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.variant-option {
+  display: flex;
   align-items: center;
-  column-gap: 5px;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: #fffdf9;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.14s ease;
+}
+.variant-option:hover:not(:disabled) {
+  border-color: #f39a68;
+  background: #fffaf4;
+}
+.variant-option.selected {
+  border: 2px solid var(--orange);
+  background: #fff5ec;
+  box-shadow: 0 4px 12px rgba(239, 83, 24, 0.12);
+}
+.variant-option.unavailable {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: #faf5ef;
+}
+.variant-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.variant-radio {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid #bda594;
+  display: inline-grid;
+  place-items: center;
+  transition: border-color 0.18s ease;
+}
+.variant-radio::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+  transform: scale(0.4);
+  transition:
+    background-color 0.18s ease,
+    transform 0.18s ease;
+}
+.variant-option.selected .variant-radio {
+  border-color: var(--orange);
+}
+.variant-option.selected .variant-radio::after {
+  background: var(--orange);
+  transform: scale(1);
 }
 .curry-name {
   display: flex;
@@ -664,17 +728,61 @@ footer {
   font-size: 13px;
   font-weight: 700;
 }
-.curry-choice .food-label {
+.variant-option .food-label {
   width: 13px;
   height: 13px;
   margin: 0;
 }
-.curry-choice .price {
-  font-size: 19px;
+.variant-pricing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex: none;
 }
-.curry-choice > :last-child {
-  grid-column: 2;
-  grid-row: 1 / 3;
+.variant-option .price {
+  font-size: 17px;
+}
+.variant-stock {
+  font-size: 11px;
+  font-weight: 700;
+  color: #198348;
+}
+.variant-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.variant-actions .qty {
+  min-width: 84px;
+  flex: none;
+}
+.add-to-cart {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--orange);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background-color 0.16s ease,
+    transform 0.14s ease,
+    opacity 0.16s ease;
+}
+.add-to-cart:hover:not(:disabled) {
+  background: #d84510;
+  transform: translateY(-1px);
+}
+.add-to-cart:disabled {
+  background: #d6c5b7;
+  cursor: not-allowed;
 }
 .price {
   font-size: 21px;
@@ -1285,28 +1393,27 @@ legend {
   }
 }
 @media (max-width: 545px), (min-width: 961px) and (max-width: 1160px) {
-  .curry-choice {
-    row-gap: 5px;
-    padding-top: 8px;
+  .variant-option {
+    padding: 7px 8px;
+    gap: 6px;
   }
   .curry-name {
-    grid-column: 1/-1;
     font-size: 12px;
-    gap: 5px;
   }
-  .curry-choice > :last-child {
-    grid-row: 2;
+  .variant-option .price {
+    font-size: 15px;
   }
-  .curry-choice .price {
-    font-size: 16px;
+  .variant-actions {
+    flex-direction: column;
+    align-items: stretch;
   }
-  .curry-choice :is(.qty, .add) {
-    min-width: 76px;
+  .variant-actions .qty {
+    width: 100%;
+  }
+  .add-to-cart {
+    width: 100%;
+    height: 36px;
     font-size: 13px;
-    gap: 2px;
-  }
-  .curry-choice .qty button {
-    width: 28px;
   }
 }
 @media (max-width: 360px) {
@@ -1314,9 +1421,8 @@ legend {
     padding-inline: 9px;
     font-size: 12px;
   }
-  .curry-choice > :last-child {
-    grid-column: 1/-1;
-    grid-row: 3;
+  .variant-meta {
+    gap: 5px;
   }
 }
 @media (max-width: 420px) {

@@ -28,6 +28,7 @@ export const menuCategory = (name: string) =>
   categories.some((c) => c === name);
 export type Item = {
   id: string;
+  productId?: string;
   name: string;
   description: string;
   category: string;
@@ -46,16 +47,23 @@ export const curryLabel = (item: Pick<Item, "veg">) =>
   item.veg ? "Veg Curry" : "Non-Veg Curry";
 export const choiceLabel = (item: Pick<Item, "veg" | "curry">) =>
   item.curry ? curryLabel(item) : item.veg ? "Veg" : "Non-Veg";
+export const productKey = (
+  item: Pick<Item, "productId" | "category" | "name" | "addon">,
+) =>
+  item.productId?.trim() ||
+  (item.addon ? "addon:" : "") +
+    item.category.trim().toLowerCase() +
+    ":" +
+    item.name.trim().toLowerCase();
 export const hasVegPair = (
-  items: Pick<Item, "name" | "category" | "veg" | "addon">[],
-  item: Pick<Item, "name" | "category" | "veg" | "addon">,
+  items: Pick<Item, "productId" | "name" | "category" | "veg" | "addon">[],
+  item: Pick<Item, "productId" | "name" | "category" | "veg" | "addon">,
 ) =>
   !item.addon &&
   items.some(
     (other) =>
       !other.addon &&
-      other.category === item.category &&
-      other.name.trim().toLowerCase() === item.name.trim().toLowerCase() &&
+      productKey(other) === productKey(item) &&
       other.veg !== item.veg,
   );
 export const itemLabel = (
