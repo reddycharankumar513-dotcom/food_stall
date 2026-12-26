@@ -649,11 +649,16 @@ footer {
 .card-body > .row {
   margin-top: 9px;
 }
+.variant-prompt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 2px;
+}
 .variant-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 4px;
 }
 .variant-option {
   display: flex;
@@ -661,8 +666,8 @@ footer {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  padding: 9px 11px;
-  border-radius: 13px;
+  padding: 10px 12px;
+  border-radius: 12px;
   border: 1.5px solid var(--line);
   background: #fffdf9;
   text-align: left;
@@ -674,110 +679,142 @@ footer {
     transform 0.14s ease;
 }
 .variant-option:hover:not(:disabled) {
-  border-color: #f39a68;
+  border-color: #d4b9a6;
   background: #fffaf4;
 }
-.variant-option.selected {
-  border: 2px solid var(--orange);
-  background: #fff5ec;
-  box-shadow: 0 4px 12px rgba(239, 83, 24, 0.12);
+.variant-option.is-veg.selected {
+  border: 2px solid #198348;
+  background: #f2fbf5;
+  box-shadow: 0 3px 10px rgba(25, 131, 72, 0.12);
+}
+.variant-option.is-nonveg.selected {
+  border: 2px solid #7c3f1c;
+  background: #fdf6f1;
+  box-shadow: 0 3px 10px rgba(124, 63, 28, 0.12);
 }
 .variant-option.unavailable {
-  opacity: 0.55;
+  opacity: 0.52;
   cursor: not-allowed;
   background: #faf5ef;
 }
-.variant-meta {
+.variant-left {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 10px;
   min-width: 0;
 }
-.variant-radio {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 50%;
-  border: 2px solid #bda594;
-  display: inline-grid;
-  place-items: center;
-  transition: border-color 0.18s ease;
-}
-.variant-radio::after {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: transparent;
-  transform: scale(0.4);
-  transition:
-    background-color 0.18s ease,
-    transform 0.18s ease;
-}
-.variant-option.selected .variant-radio {
-  border-color: var(--orange);
-}
-.variant-option.selected .variant-radio::after {
-  background: var(--orange);
-  transform: scale(1);
+.variant-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .curry-name {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13.5px;
   font-weight: 700;
+  color: var(--deep);
+}
+.variant-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.variant-price-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .variant-option .food-label {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
   margin: 0;
 }
-.variant-pricing {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  flex: none;
-}
 .variant-option .price {
-  font-size: 17px;
+  font-size: 15px;
+  font-weight: 800;
 }
 .variant-stock {
   font-size: 11px;
   font-weight: 700;
   color: #198348;
+  background: #e3f6ea;
+  padding: 1px 7px;
+  border-radius: 999px;
 }
-.variant-actions {
+.variant-check {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  background: #e2dad2;
+  color: transparent;
+  display: inline-grid;
+  place-items: center;
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+.variant-option.is-veg.selected .variant-check {
+  background: transparent;
+  border: 1.8px solid #198348;
+  color: #198348;
+}
+.variant-option.is-nonveg.selected .variant-check {
+  background: transparent;
+  border: 1.8px solid #7c3f1c;
+  color: #7c3f1c;
+}
+.variant-qty-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
   margin-top: 4px;
 }
-.variant-actions .qty {
-  min-width: 84px;
-  flex: none;
+.variant-qty-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.qty.variant-qty {
+  min-width: 96px;
+  height: 34px;
+  background: #fff;
+  color: var(--deep);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+}
+.qty.variant-qty button {
+  width: 30px;
+  height: 32px;
+  color: var(--deep);
 }
 .add-to-cart {
-  flex: 1;
-  min-width: 0;
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--orange);
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: #198348;
   color: #fff;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   transition:
     background-color 0.16s ease,
-    transform 0.14s ease,
-    opacity 0.16s ease;
+    transform 0.14s ease;
+}
+.add-to-cart.is-nonveg {
+  background: #7c3f1c;
 }
 .add-to-cart:hover:not(:disabled) {
-  background: #d84510;
+  filter: brightness(0.92);
   transform: translateY(-1px);
 }
 .add-to-cart:disabled {
@@ -1394,24 +1431,34 @@ legend {
 }
 @media (max-width: 545px), (min-width: 961px) and (max-width: 1160px) {
   .variant-option {
-    padding: 7px 8px;
+    padding: 8px 9px;
     gap: 6px;
+  }
+  .variant-left {
+    gap: 7px;
   }
   .curry-name {
     font-size: 12px;
   }
+  .variant-sub {
+    display: none;
+  }
   .variant-option .price {
-    font-size: 15px;
+    font-size: 14px;
   }
-  .variant-actions {
-    flex-direction: column;
-    align-items: stretch;
+  .variant-check {
+    width: 17px;
+    height: 17px;
   }
-  .variant-actions .qty {
-    width: 100%;
+  .qty.variant-qty {
+    min-width: 84px;
+    height: 31px;
+  }
+  .qty.variant-qty button {
+    width: 26px;
+    height: 29px;
   }
   .add-to-cart {
-    width: 100%;
     height: 36px;
     font-size: 13px;
   }
@@ -1421,7 +1468,7 @@ legend {
     padding-inline: 9px;
     font-size: 12px;
   }
-  .variant-meta {
+  .variant-left {
     gap: 5px;
   }
 }

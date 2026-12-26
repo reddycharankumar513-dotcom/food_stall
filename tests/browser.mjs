@@ -342,8 +342,10 @@ try {
   const killiRadios = killiCard.locator('[role="radio"]');
   assert.equal(await killiRadios.count(), 2);
   assert.equal(await killiRadios.nth(0).getAttribute("aria-checked"), "true");
-  assert.match(await killiRadios.nth(0).innerText(), /Veg Curry/);
-  assert.match(await killiRadios.nth(1).innerText(), /Non-Veg Curry/);
+  assert.match(await killiRadios.nth(0).innerText(), /Veg Killi Parotta/);
+  assert.match(await killiRadios.nth(1).innerText(), /Non-Veg Killi Parotta/);
+  await killiCard.getByText("Choose your preferred variant").waitFor();
+  await killiCard.getByText("Quantity").waitFor();
   await click(store, "Increase quantity for Killi Parotta · Veg Curry");
   await killiCard.getByText("Add to Cart · ₹398", { exact: true }).waitFor();
   await click(store, "Add to Cart Killi Parotta · Veg Curry");

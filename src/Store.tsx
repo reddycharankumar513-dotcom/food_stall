@@ -19,6 +19,7 @@ import {
   Tag,
   Plus,
   Minus,
+  Check,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -303,6 +304,7 @@ function ProductCard({
       <div className="card-body">
         <h3>{item.name}</h3>
         <p>{desc}</p>
+        <small className="variant-prompt">Choose your preferred variant</small>
         <div
           className="variant-list"
           role="radiogroup"
@@ -312,15 +314,19 @@ function ProductCard({
             const available = open && choice.stock > 0;
             const selected = active.id === choice.id;
             const variantInCart = cart[choice.id] || 0;
+            const variantName =
+              (choice.veg ? "Veg " : "Non-Veg ") + item.name;
             return (
               <button
                 key={choice.id}
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                data-veg={choice.veg ? "true" : "false"}
                 disabled={!available}
                 className={
                   "variant-option curry-choice" +
+                  (choice.veg ? " is-veg" : " is-nonveg") +
                   (selected ? " selected" : "") +
                   (!available ? " unavailable" : "")
                 }
@@ -329,37 +335,49 @@ function ProductCard({
                   setDraftQty(1);
                 }}
               >
-                <span className="variant-meta">
-                  <span className="variant-radio" aria-hidden="true" />
+                <span className="variant-left">
                   <FoodLabel item={choice} />
-                  <span className="curry-name">{choiceLabel(choice)}</span>
+                  <span className="variant-info">
+                    <span className="curry-name">
+                      {variantName}
+                      {choice.curry && (
+                        <small className="variant-sub">
+                          · {choiceLabel(choice)}
+                        </small>
+                      )}
+                    </span>
+                    <span className="variant-price-line">
+                      <b className="price">{money(unit(choice))}</b>
+                      {choice.discount > 0 && <del>{money(choice.price)}</del>}
+                      {(!open || !choice.stock || variantInCart > 0) && (
+                        <small className={available ? "variant-stock" : "muted"}>
+                          {!open
+                            ? "Paused"
+                            : !choice.stock
+                              ? "Sold out"
+                              : `${variantInCart} in cart`}
+                        </small>
+                      )}
+                    </span>
+                  </span>
                 </span>
-                <span className="variant-pricing">
-                  <b className="price">{money(unit(choice))}</b>
-                  {choice.discount > 0 && <del>{money(choice.price)}</del>}
-                  <small className={available ? "variant-stock" : "muted"}>
-                    {!open
-                      ? "Paused"
-                      : !choice.stock
-                        ? "Sold out"
-                        : variantInCart > 0
-                          ? `${variantInCart} in cart`
-                          : "Available"}
-                  </small>
+                <span className="variant-check" aria-hidden="true">
+                  {selected && <Check size={12} strokeWidth={3} />}
                 </span>
               </button>
             );
           })}
         </div>
-        <div className="variant-actions">
-          <div className="qty">
+        <div className="variant-qty-row">
+          <span className="variant-qty-label">Quantity</span>
+          <div className="qty variant-qty">
             <button
               type="button"
               aria-label={"Decrease quantity for " + label}
               disabled={!qty || qty <= 1}
               onClick={() => setDraftQty(Math.max(1, qty - 1))}
             >
-              <Minus size={16} />
+              <Minus size={15} />
             </button>
             <span aria-label={"Quantity for " + label}>{qty || 0}</span>
             <button
@@ -368,29 +386,31 @@ function ProductCard({
               disabled={!qty || qty >= maxAddable}
               onClick={() => setDraftQty(Math.min(maxAddable, qty + 1))}
             >
-              <Plus size={16} />
+              <Plus size={15} />
             </button>
           </div>
-          <button
-            type="button"
-            className="add-to-cart"
-            disabled={!open || !anyStock || maxAddable <= 0}
-            aria-label={"Add to Cart " + label}
-            onClick={() => {
-              if (!qty) return;
-              change(active.id, inCart + qty);
-              setDraftQty(1);
-            }}
-          >
-            {!open
-              ? "Paused"
-              : !active.stock
-                ? "Sold out"
-                : maxAddable <= 0
-                  ? "Max in cart"
-                  : `Add to Cart · ${money(unit(active) * qty)}`}
-          </button>
         </div>
+        <button
+          type="button"
+          className={
+            "add-to-cart" + (active.veg ? " is-veg" : " is-nonveg")
+          }
+          disabled={!open || !anyStock || maxAddable <= 0}
+          aria-label={"Add to Cart " + label}
+          onClick={() => {
+            if (!qty) return;
+            change(active.id, inCart + qty);
+            setDraftQty(1);
+          }}
+        >
+          {!open
+            ? "Paused"
+            : !active.stock
+              ? "Sold out"
+              : maxAddable <= 0
+                ? "Max in cart"
+                : `Add to Cart · ${money(unit(active) * qty)}`}
+        </button>
       </div>
     </article>
   );
