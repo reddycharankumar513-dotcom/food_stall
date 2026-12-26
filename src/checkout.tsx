@@ -542,7 +542,10 @@ async function postJson<T = unknown>(url: string, body: object): Promise<T> {
     throw Error(typeof result?.error === "string" ? result.error : unavailable);
   return result;
 }
-export async function payRazorpay(current: Recent | { id: string }) {
+export async function payRazorpay(
+  current: Recent | { id: string },
+  prefill?: { name?: string; contact?: string },
+) {
   const counter = !("key" in current);
   const options = counter
     ? await api<{ order_id: string; amount: number; currency?: string; key?: string }>(
@@ -582,6 +585,15 @@ export async function payRazorpay(current: Recent | { id: string }) {
       key: options.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
       currency: options.currency || "INR",
       name: "LIVE PAROTTA",
+      description: "Kerala Specials · Stall No. 16",
+      ...(prefill &&
+        (prefill.name || prefill.contact) && {
+          prefill: {
+            ...(prefill.name && { name: prefill.name }),
+            ...(prefill.contact && { contact: prefill.contact }),
+          },
+        }),
+      theme: { color: "#ef5318" },
       modal: {
         ondismiss: () => {
           if (!verifying)
@@ -668,7 +680,10 @@ export function Track({
     void run(async () => {
       setPaying(true);
       try {
-        await payRazorpay(current);
+        await payRazorpay(current, {
+          name: data.name,
+          contact: data.mobile,
+        });
       } finally {
         setPaying(false);
         await refresh();
@@ -703,7 +718,10 @@ export function Track({
                     void run(async () => {
                       setPaying(true);
                       try {
-                        await payRazorpay(current);
+                        await payRazorpay(current, {
+                          name: data.name,
+                          contact: data.mobile,
+                        });
                       } finally {
                         setPaying(false);
                         await refresh();

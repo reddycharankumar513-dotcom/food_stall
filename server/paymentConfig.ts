@@ -1,6 +1,6 @@
 import type { Db } from "./store.js";
 
-const cleanEnv = (value?: string) =>
+export const cleanEnv = (value?: string) =>
   value?.trim().replace(/^(['"])(.*)\1$/, "$2").trim() ?? "";
 
 export const razorpayKeys = () => ({

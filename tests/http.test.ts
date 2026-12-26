@@ -4,7 +4,9 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { api } from "../server/http.js";
-import { razorpayTransport } from "../server/razorpay.js";
+import { seedDemo } from "../server/demo.js";
+import { place, reserve } from "../server/orders.js";
+import { gateway, razorpayTransport } from "../server/razorpay.js";
 import { memory } from "../server/store.js";
 
 test("API errors log known codes without exposing driver details", async (t) => {
@@ -176,4 +178,105 @@ test("/api/create-order and /api/verify-payment enforce amounts, auth, missing f
     order_id: "order_http_1",
     payment_id: "pay_http_1",
   });
+});
+
+test("/api/razorpay-webhook verifies signatures and confirms pending online orders idempotently", async (t) => {
+  const previous = { ...process.env };
+  process.env.RAZORPAY_KEY_ID = "rzp_test_mock";
+  process.env.RAZORPAY_KEY_SECRET = "secret_mock";
+  delete process.env.RAZORPAY_WEBHOOK_SECRET;
+  t.after(() => {
+    process.env = previous;
+  });
+  t.mock.method(razorpayTransport, "createClient", () => ({
+    orders: {
+      create: async (args: { amount: number; currency: string }) => ({
+        id: "order_wh_1",
+        amount: args.amount,
+        currency: args.currency,
+      }),
+    },
+  }) as never);
+
+  const db = memory();
+  await seedDemo(db);
+  const now = Date.now();
+  const hold = await reserve(
+    db,
+    { key: crypto.randomUUID(), items: [{ id: "bun-veg", qty: 1 }], total: 6900 },
+    now,
+  );
+  const order = await place(
+    db,
+    {
+      key: hold.id,
+      walkIn: false,
+      name: "Webhook Guest",
+      mobile: "9000000000",
+      pickup: "",
+      instructions: "",
+      method: "online",
+      reference: "",
+      proof: "",
+    },
+    now,
+  );
+  await gateway(db, "gateway", { id: order.id, key: hold.id });
+
+  const server = createServer(api(db));
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+
+  const payload = JSON.stringify({
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "pay_wh_1",
+          order_id: "order_wh_1",
+          currency: "INR",
+          amount: 6900,
+          status: "captured",
+          captured: true,
+          amount_refunded: 0,
+        },
+      },
+      order: { entity: { id: "order_wh_1", receipt: order.id } },
+    },
+  });
+  const sendWebhook = (sig: string) =>
+    fetch(`http://127.0.0.1:${address.port}/api/razorpay-webhook`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-razorpay-signature": sig,
+      },
+      body: payload,
+    });
+
+  // Unconfigured secret -> 503
+  assert.equal((await sendWebhook("0".repeat(64))).status, 503);
+
+  process.env.RAZORPAY_WEBHOOK_SECRET = "whsec_test_mock";
+  // Bad signature -> 400
+  assert.equal((await sendWebhook("0".repeat(64))).status, 400);
+
+  // Valid signature -> 200 and marks order Paid + LP-0001
+  const sig = createHmac("sha256", "whsec_test_mock")
+    .update(payload)
+    .digest("hex");
+  const ok = await sendWebhook(sig);
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.order.orderId, "LP-0001");
+  assert.equal(body.order.payment, "Paid");
+
+  // Duplicate webhook delivery is idempotent
+  const replay = await sendWebhook(sig);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).order.orderId, "LP-0001");
 });

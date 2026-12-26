@@ -54,7 +54,8 @@ server.on("request", (req, res) => {
   if (
     path === "/api/stall" ||
     path === "/api/create-order" ||
-    path === "/api/verify-payment"
+    path === "/api/verify-payment" ||
+    path === "/api/razorpay-webhook"
   )
     void endpoint(req, res);
   else ui(req, res);

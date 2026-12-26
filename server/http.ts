@@ -17,7 +17,12 @@ import {
   place,
   updateOrder,
 } from "./orders.js";
-import { createOrder, gateway, verifyPaymentSignature } from "./razorpay.js";
+import {
+  createOrder,
+  gateway,
+  handleWebhook,
+  verifyPaymentSignature,
+} from "./razorpay.js";
 import { ownerRequest, ownerSession } from "./owner.js";
 import * as v from "./validation.js";
 
@@ -180,7 +185,7 @@ async function handle(
     return uid;
   });
 }
-export type ApiRoute = "create-order" | "verify-payment";
+export type ApiRoute = "create-order" | "verify-payment" | "razorpay-webhook";
 export function api(local?: Db, fixedRoute?: ApiRoute) {
   const connection = postgresConfig();
   const menuOnly =
@@ -213,7 +218,9 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
           ? "create-order"
           : url.pathname === "/api/verify-payment"
             ? "verify-payment"
-            : undefined);
+            : url.pathname === "/api/razorpay-webhook"
+              ? "razorpay-webhook"
+              : undefined);
       if (req.method === "GET" && photoId && /^[0-9a-f]{64}$/.test(photoId)) {
         const db = await database();
         const value = (await db.get<{ value: string }>("photos/" + photoId))
@@ -247,6 +254,7 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
           "Invalid origin.",
           403,
         );
+      let rawBody = "";
       let body = req.body;
       if (!body) {
         const chunks: Buffer[] = [];
@@ -256,10 +264,16 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
           check(size <= 850000, "Request too large.", 413);
           chunks.push(data);
         }
-        body = JSON.parse(Buffer.concat(chunks).toString());
+        rawBody = Buffer.concat(chunks).toString();
+        if (route !== "razorpay-webhook") body = JSON.parse(rawBody);
+      } else if (route === "razorpay-webhook") {
+        rawBody = typeof body === "string" ? body : JSON.stringify(body);
       }
       let result: unknown;
-      if (route === "create-order") {
+      if (route === "razorpay-webhook") {
+        const sig = String(req.headers["x-razorpay-signature"] || "");
+        result = await handleWebhook(await database(), rawBody, sig);
+      } else if (route === "create-order") {
         const b = body as Record<string, unknown>;
         if (b && typeof b === "object" && b.id && b.key) {
           const db = await database();

@@ -4,7 +4,7 @@ import type { Db } from "./store.js";
 import type { Order, Staff } from "../src/model.js";
 import { check, Problem, updateOrder } from "./orders.js";
 import * as v from "./validation.js";
-import { gatewayEnabled, razorpayKeys } from "./paymentConfig.js";
+import { cleanEnv, gatewayEnabled, razorpayKeys } from "./paymentConfig.js";
 
 type Payment = {
   id: string;
@@ -69,7 +69,12 @@ export async function createOrder(input: {
   check(currency === "INR", "Only INR currency is supported.", 400);
   try {
     const client = razorpayTransport.createClient();
-    const created = await client.orders.create({ amount, currency, receipt });
+    const created = await client.orders.create({
+      amount,
+      currency,
+      receipt,
+      notes: { stall: "Kerala Specials · Stall No. 16" },
+    });
     return {
       order_id: created.id as string,
       amount: Number(created.amount ?? amount),
@@ -237,4 +242,53 @@ export async function gateway(
     { id: "gateway", email: "Razorpay", active: true, role: "cashier" },
     { gateway: order.gateway, reference: payment.id },
   );
+}
+
+export async function handleWebhook(
+  db: Db,
+  rawBody: string,
+  signature: string,
+) {
+  const secret = cleanEnv(process.env.RAZORPAY_WEBHOOK_SECRET);
+  check(secret, "Razorpay webhook secret is not configured.", 503);
+  const sig = signature.trim();
+  check(/^[a-f0-9]{64}$/i.test(sig), "Missing or invalid webhook signature.", 400);
+  const expected = createHmac("sha256", secret).update(rawBody).digest();
+  const actual = Buffer.from(sig, "hex");
+  check(
+    actual.length === expected.length && timingSafeEqual(expected, actual),
+    "Invalid webhook signature.",
+    400,
+  );
+  const payload = JSON.parse(rawBody) as {
+    event?: string;
+    payload?: {
+      payment?: { entity?: Payment };
+      order?: { entity?: { id?: string; receipt?: string } };
+    };
+  };
+  if (payload.event !== "payment.captured" && payload.event !== "order.paid")
+    return { ok: true, ignored: true };
+  const payment = payload.payload?.payment?.entity;
+  if (!payment?.order_id || !payment.id) return { ok: true, ignored: true };
+  const list = await db.list<Order>(
+    "orders",
+    ["gateway", "==", payment.order_id],
+    1,
+  );
+  const receiptId = payload.payload?.order?.entity?.receipt;
+  const order =
+    list[0] ??
+    (receiptId ? await db.get<Order>("orders/" + receiptId) : undefined);
+  if (!order) return { ok: true, ignored: true };
+  if (order.payment === "Paid") return { ok: true, order };
+  check(matches(order, payment), "Payment does not match order.", 400);
+  const updated = await updateOrder(
+    db,
+    { id: order.id, op: "approve" },
+    Date.now(),
+    { id: "gateway", email: "Razorpay", active: true, role: "cashier" },
+    { gateway: order.gateway!, reference: payment.id },
+  );
+  return { ok: true, order: updated };
 }
