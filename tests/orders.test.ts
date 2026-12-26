@@ -578,11 +578,14 @@ test("staff can reconcile an online PayU payment idempotently, and matches rejec
   );
 
   let createCalls = 0;
+  let generatedInvoice = "";
   let linkStatus: "active" | "paid" = "active";
   t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => {
     createCalls++;
     assert.equal(args.subAmount, 69);
-    assert.equal(args.invoiceNumber, o.id);
+    assert.match(args.invoiceNumber, /^[A-Za-z0-9]+$/);
+    assert.match(args.invoiceNumber, /^PAY0001/);
+    generatedInvoice = args.invoiceNumber;
     assert.equal(args.currency, "INR");
     return {
       invoiceNumber: args.invoiceNumber,
@@ -593,7 +596,7 @@ test("staff can reconcile an online PayU payment idempotently, and matches rejec
     };
   });
   t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => {
-    assert.equal(invoiceNumber, o.id);
+    assert.equal(invoiceNumber, generatedInvoice);
     return {
       invoiceNumber,
       paymentLink: "https://pmny.in/mock_1",
@@ -610,8 +613,9 @@ test("staff can reconcile an online PayU payment idempotently, and matches rejec
 
   const start = () =>
     gateway(db, "gateway", req, undefined, "https://stall.example.test");
-  assert.deepEqual(await start(), {
-    invoice_number: o.id,
+  const started = await start();
+  assert.deepEqual(started, {
+    invoice_number: generatedInvoice,
     payment_url: "https://pmny.in/mock_1",
     amount: h.total,
     currency: "INR",
@@ -659,15 +663,20 @@ test("online payment verification issues one ID only after verified capture", as
   );
   let captured = false;
   let fetchCalls = 0;
-  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => ({
-    invoiceNumber: args.invoiceNumber,
-    paymentLink: "https://pmny.in/mock_2",
-    totalAmount: args.subAmount,
-    status: "active",
-  }));
+  let mockInvoice = "";
+  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => {
+    mockInvoice = args.invoiceNumber;
+    assert.match(args.invoiceNumber, /^[A-Za-z0-9]+$/);
+    return {
+      invoiceNumber: args.invoiceNumber,
+      paymentLink: "https://pmny.in/mock_2",
+      totalAmount: args.subAmount,
+      status: "active",
+    };
+  });
   t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => {
     fetchCalls++;
-    assert.equal(invoiceNumber, o.id);
+    assert.equal(invoiceNumber, mockInvoice);
     return {
       invoiceNumber,
       paymentLink: "https://pmny.in/mock_2",

@@ -181,9 +181,12 @@ test("/api/create-order, /api/verify-payment, and /api/payu-return enforce PayU 
   // Valid Payment Link creation
   const created = await post("/api/create-order", { id: order.id, key: hold.id });
   assert.equal(created.status, 200);
-  assert.deepEqual(await created.json(), {
-    invoice_number: order.id,
-    payment_url: `https://pmny.in/${order.id}`,
+  const createdBody = await created.json();
+  assert.match(createdBody.invoice_number, /^[A-Za-z0-9]+$/);
+  assert.match(createdBody.invoice_number, /^PAY0001/);
+  assert.deepEqual(createdBody, {
+    invoice_number: createdBody.invoice_number,
+    payment_url: `https://pmny.in/${createdBody.invoice_number}`,
     amount: 6900,
     currency: "INR",
   });

@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Order, Staff } from "../src/model.js";
 import type { Db } from "./store.js";
 import { Problem, check, updateOrder } from "./orders.js";
@@ -364,13 +364,17 @@ export async function gateway(
         return `${base}/api/payu-return?${q.toString()}`;
       };
       const phone = formatPhone(order.mobile);
+      // PayU Payment Links rejects hyphens/symbols in invoiceNumber.
+      const invoiceNumber =
+        order.id.replace(/[^a-zA-Z0-9]/g, "") +
+        randomBytes(2).toString("hex").toUpperCase();
       let created: PayuLinkResult;
       try {
         created = await payuTransport.createLink({
           subAmount: toInr(order.total),
           description: `LIVE PAROTTA Order ${order.id}`,
           source: "API",
-          invoiceNumber: order.id,
+          invoiceNumber,
           expiryDate: istExpiry(),
           currency: "INR",
           maxPaymentsAllowed: 1,
@@ -470,7 +474,12 @@ export async function handleWebhook(
   const status = (params.status || "").trim().toLowerCase();
   if (!txnid || status !== "success") return { ok: true, ignored: true };
   const orders = await db.list<Order>("orders");
-  const order = orders.find((o) => o.gateway === txnid || o.id === txnid);
+  const order = orders.find(
+    (o) =>
+      o.gateway === txnid ||
+      o.id === txnid ||
+      o.id.replace(/[^a-zA-Z0-9]/g, "") === txnid,
+  );
   if (!order) return { ok: true, ignored: true };
   if (order.orderId) return { ok: true, orderId: order.orderId };
   if (order.method !== "online" || order.stage !== "Pending payment")
