@@ -731,6 +731,25 @@ footer {
   opacity: 0.35;
   cursor: not-allowed;
 }
+.variant-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.variant-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.variant-total b {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--deep);
+}
 .add-to-cart {
   width: 100%;
   height: 40px;

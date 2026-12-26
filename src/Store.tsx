@@ -347,25 +347,31 @@ function ProductCard({
             );
           })}
         </div>
-        <button
-          type="button"
-          className="add-to-cart"
-          aria-label={"Add " + item.name + " to Cart"}
-          disabled={!open || !anyStock || draftCount === 0}
-          onClick={() => {
-            if (!draftCount) return;
-            addBatch(draft);
-            setDraft({});
-          }}
-        >
-          {!open
-            ? "Paused"
-            : !anyStock
-              ? "Sold out"
-              : draftCount > 0
-                ? `Add to Cart · ${money(draftTotal)}`
-                : "Add to Cart"}
-        </button>
+        <div className="variant-footer">
+          <div className="variant-total">
+            <span>Total</span>
+            <b>{money(draftTotal)}</b>
+          </div>
+          <button
+            type="button"
+            className="add-to-cart"
+            aria-label={"Add " + item.name + " to Cart"}
+            disabled={!open || !anyStock || draftCount === 0}
+            onClick={() => {
+              if (!draftCount) return;
+              addBatch(draft);
+              setDraft({});
+            }}
+          >
+            {!open
+              ? "Paused"
+              : !anyStock
+                ? "Sold out"
+                : draftCount > 0
+                  ? `Add to Cart · ${money(draftTotal)}`
+                  : "Add to Cart"}
+          </button>
+        </div>
       </div>
     </article>
   );

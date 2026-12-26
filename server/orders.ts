@@ -16,6 +16,7 @@ import {
 } from "../src/model.js";
 import type { Tx, Db, Read } from "./store.js";
 import { gatewayEnabled } from "./paymentConfig.js";
+import { resolveProductId } from "./menu.js";
 import * as v from "./validation.js";
 
 export class Problem extends Error {
@@ -191,7 +192,10 @@ export async function reserve(
           "An item is no longer available.",
         );
         if (!item.addon && !item.curry && !menuItemsCache) {
-          menuItemsCache = await db.list<Item>("menu_items");
+          menuItemsCache = (await db.list<Item>("menu_items")).map((m) => ({
+            ...m,
+            productId: resolveProductId(m),
+          }));
         }
         const label = itemLabel(
           item,

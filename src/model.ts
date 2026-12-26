@@ -99,8 +99,14 @@ export function groupDishes(items: Item[]) {
   for (const item of items) {
     const key = productKey(item);
     const group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
+    // Avoid merging ambiguous duplicate records of the same dietary type unless explicitly linked.
+    if (group && (item.productId?.trim() || !group.some((other) => other.veg === item.veg))) {
+      group.push(item);
+    } else if (group) {
+      groups.set(key + ":" + item.id, [item]);
+    } else {
+      groups.set(key, [item]);
+    }
   }
   return [...groups.values()].map((group) => {
     // Always order Veg before Non-Veg regardless of database order.
@@ -122,7 +128,7 @@ export function groupDishes(items: Item[]) {
     return {
       item: head,
       all: sorted,
-      paired: sorted.length > 1 || sorted.some((i) => i.curry),
+      paired: sorted.length > 1,
     };
   });
 }
