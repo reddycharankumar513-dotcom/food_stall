@@ -1,7 +1,7 @@
 export const methods = {
   cash: "Cash at stall",
   upi: "UPI QR",
-  online: "Razorpay",
+  online: "PayU",
 };
 export type Method = keyof typeof methods;
 export const onlineMethods: readonly Method[] = ["online", "cash"];
@@ -106,6 +106,7 @@ export type Order = {
   collection: string;
   walkIn: boolean;
   gateway?: string;
+  gatewayUrl?: string;
   expiresAt: number;
 };
 export const receiptNumber = (order: Pick<Order, "id" | "orderId">) =>
@@ -156,7 +157,7 @@ export type Entry = {
   created: number;
 };
 export type Board = Catalog & {
-  razorpayConfigured: boolean;
+  payuConfigured: boolean;
   ownerLogin?: boolean;
   me: Staff;
   staff: Staff[];

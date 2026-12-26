@@ -17,12 +17,7 @@ import {
   place,
   updateOrder,
 } from "./orders.js";
-import {
-  createOrder,
-  gateway,
-  handleWebhook,
-  verifyPaymentSignature,
-} from "./razorpay.js";
+import { gateway, handleWebhook } from "./payu.js";
 import { ownerRequest, ownerSession } from "./owner.js";
 import * as v from "./validation.js";
 
@@ -160,7 +155,7 @@ async function handle(
     }
     case "gateway":
     case "verify":
-      return gateway(db, action, input);
+      return gateway(db, action, input, undefined, requestOrigin(req));
   }
   const me = await getStaff(db, req);
   if (action === "board")
@@ -170,7 +165,7 @@ async function handle(
     return { ok: true };
   }
   if (["counterGateway", "counterVerify", "reconcile"].includes(action))
-    return gateway(db, action, input, me);
+    return gateway(db, action, input, me, requestOrigin(req));
   if (action === "proof") {
     check(me.role !== "kitchen", "Access denied.", 403);
     return db.get("proofs/" + v.getId.parse(input).id);
@@ -185,7 +180,25 @@ async function handle(
     return uid;
   });
 }
-export type ApiRoute = "create-order" | "verify-payment" | "razorpay-webhook";
+function requestOrigin(req: IncomingMessage) {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "")
+    .split(",")[0]
+    .trim();
+  if (!host) return "";
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim();
+  const proto =
+    forwardedProto ||
+    (/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host) ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export type ApiRoute =
+  | "create-order"
+  | "verify-payment"
+  | "payu-webhook"
+  | "payu-return";
 export function api(local?: Db, fixedRoute?: ApiRoute) {
   const connection = postgresConfig();
   const menuOnly =
@@ -218,9 +231,26 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
           ? "create-order"
           : url.pathname === "/api/verify-payment"
             ? "verify-payment"
-            : url.pathname === "/api/razorpay-webhook"
-              ? "razorpay-webhook"
-              : undefined);
+            : url.pathname === "/api/payu-webhook"
+              ? "payu-webhook"
+              : url.pathname === "/api/payu-return"
+                ? "payu-return"
+                : undefined);
+      if (route === "payu-return") {
+        const id = url.searchParams.get("id") || "";
+        const key = url.searchParams.get("key") || "";
+        const status = url.searchParams.get("status") || "";
+        const walkIn = url.searchParams.get("walkIn") === "1";
+        const q = new URLSearchParams();
+        if (v.getId.safeParse({ id }).success) q.set("payu_id", id);
+        if (!walkIn && key) q.set("payu_key", key);
+        if (status) q.set("payu_status", status);
+        const dest = (walkIn ? "/admin" : "/") + (q.toString() ? "?" + q.toString() : "");
+        res.statusCode = 302;
+        res.setHeader("Location", dest);
+        res.end();
+        return;
+      }
       if (req.method === "GET" && photoId && /^[0-9a-f]{64}$/.test(photoId)) {
         const db = await database();
         const value = (await db.get<{ value: string }>("photos/" + photoId))
@@ -242,13 +272,15 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
         res.end('{"ok":true}');
         return;
       }
+      const contentType = String(req.headers["content-type"] || "");
       check(
         req.method === "POST" &&
-          req.headers["content-type"]?.startsWith("application/json"),
+          (route === "payu-webhook" ||
+            contentType.startsWith("application/json")),
         "Expected a JSON request.",
         405,
       );
-      if (req.headers.origin)
+      if (req.headers.origin && route !== "payu-webhook")
         check(
           new URL(req.headers.origin).host === req.headers.host,
           "Invalid origin.",
@@ -265,35 +297,33 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
           chunks.push(data);
         }
         rawBody = Buffer.concat(chunks).toString();
-        if (route !== "razorpay-webhook") body = JSON.parse(rawBody);
-      } else if (route === "razorpay-webhook") {
-        rawBody = typeof body === "string" ? body : JSON.stringify(body);
+        if (route !== "payu-webhook") body = JSON.parse(rawBody);
+      } else if (route === "payu-webhook") {
+        rawBody =
+          typeof body === "string"
+            ? body
+            : new URLSearchParams(
+                Object.entries(body as Record<string, string>),
+              ).toString();
       }
       let result: unknown;
-      if (route === "razorpay-webhook") {
-        const sig = String(req.headers["x-razorpay-signature"] || "");
-        result = await handleWebhook(await database(), rawBody, sig);
+      if (route === "payu-webhook") {
+        result = await handleWebhook(await database(), rawBody, contentType);
       } else if (route === "create-order") {
-        const b = body as Record<string, unknown>;
-        if (b && typeof b === "object" && b.id && b.key) {
-          const db = await database();
-          await throttle(db, req, "gateway", Date.now());
-          result = await gateway(db, "gateway", body);
-        } else {
-          result = await createOrder(
-            body as { amount: number; currency?: string; receipt?: string },
-          );
-        }
+        const db = await database();
+        await throttle(db, req, "gateway", Date.now());
+        result = await gateway(
+          db,
+          "gateway",
+          body,
+          undefined,
+          requestOrigin(req),
+        );
       } else if (route === "verify-payment") {
-        const b = body as Record<string, unknown>;
-        if (b && typeof b === "object" && b.id && b.key) {
-          const db = await database();
-          await throttle(db, req, "verify", Date.now());
-          const order = await gateway(db, "verify", body);
-          result = { ok: true, verified: true, order };
-        } else {
-          result = { ok: true, verified: true, ...verifyPaymentSignature(body) };
-        }
+        const db = await database();
+        await throttle(db, req, "verify", Date.now());
+        const order = await gateway(db, "verify", body);
+        result = { ok: true, verified: true, order };
       } else {
         result =
           menuOnly && v.action.parse(body).action === "catalog"

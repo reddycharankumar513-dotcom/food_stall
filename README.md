@@ -86,7 +86,7 @@ For local development, copy `.env.example` to `.env.local`, use `LP_MODE=supabas
 | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Public Web SDK configuration included at build time |
 | `FIREBASE_SERVICE_ACCOUNT` | Server-only Firebase Admin service account JSON |
 | `ADMIN_UID` | Local one-time bootstrap |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Optional matching gateway keys. Only the publishable ID reaches checkout |
+| `PAYU_CLIENT_ID`, `PAYU_CLIENT_SECRET`, `PAYU_MERCHANT_ID`, `PAYU_ENV` | Optional PayU Payment Links server credentials (`prod` or `uat`). Never expose `PAYU_CLIENT_SECRET` in `VITE_*` |
 | `CRON_SECRET` | Random server-only bearer secret for Vercel cleanup. Use at least 32 random bytes |
 
 Do not put private credentials in `VITE_*`, source files, screenshots or issue reports. Do not set emulator variables in production.
@@ -106,13 +106,13 @@ On the final domain, print the menu QR from Website settings and scan it on a ph
 ## Operations and accounting
 
 - **Offline orders** is the admin and cashier screen for in-person sales. It needs a network connection to reserve shared stock and issue the next receipt. Pausing public ordering leaves the counter available. Staff can omit customer details and print the receipt with its collection code after payment. A customer needs a mobile number on the order to look it up on a different device.
-- Use **Payments** to filter by payment method, confirm cash received or check a Razorpay payment. After the server keys are configured and deployed, an administrator can select **Enable Razorpay** here for both website and counter checkout. For a walk-in, choose Razorpay during checkout and use **Pay with Razorpay** on the receipt or payment card. Check any uncertain payment with the provider before taking payment again.
+- Use **Payments** to filter by payment method, confirm cash received or check a PayU payment. After the server credentials are configured and deployed, an administrator can select **Enable PayU** here for both website and counter checkout. For a walk-in, choose PayU during checkout and use **Pay with PayU** on the receipt or payment card. Check any uncertain payment with PayU before taking payment again.
 - The server recalculates prices and discounts in integer paise. A transaction reserves stock for ten minutes. Going back from checkout releases that hold. Order submission is idempotent per checkout key.
 - A pending checkout has a payment reference such as `PAY-0001`. Once the cashier confirms cash or UPI, or the gateway verifies a captured payment, the receipt shows a unique order ID such as `LP-0001` and the pickup QR. IDs follow payment confirmation order. The original reference keeps working. Customers can use **Track Order** with either number and their original mobile number. Recent receipt keys and cart selections remain on that browser. Use a private session on shared devices.
 - The database keeps the checkout reference in `orders.id` and indexes the paid `orders.orderId` in `order_ids` in the same transaction as payment confirmation. Existing LP receipts keep their numbers. Preserve both counters in `settings` and the ID index when backing up the stall.
 - A pending cash order expires after 30 minutes and releases reserved food stock. Expired holds are reclaimed on active reads and before reservations. The scheduled endpoint also runs during idle periods.
 - Manual UPI requires a unique transaction reference. A screenshot is optional and private. Compare the actual incoming amount and reference in the merchant account before approving. A screenshot never settles an order. Record cash only after receiving it.
-- Razorpay is optional. Set the two server keys, configure capture at the provider, and enable the method. Start with test keys in staging. Checkout verifies the returned signature and fetches the matching captured INR payment server-side. Optionally set `RAZORPAY_WEBHOOK_SECRET` and point Razorpay's `payment.captured` / `order.paid` webhook to `/api/razorpay-webhook` for automatic confirmation if a customer closes the page mid-payment; staff can also use **Check Razorpay** to reconcile the provider order. Check the provider before cancelling an unresolved order. There is no automatic refund initiation. Return the full amount through the original payment channel first, then use **Record refund** once.
+- PayU is optional. Set `PAYU_CLIENT_ID`, `PAYU_CLIENT_SECRET`, and `PAYU_MERCHANT_ID` (plus `PAYU_ENV=prod` or `uat`), and enable PayU in Website settings. Checkout generates a PayU Payment Link for the order and redirects the customer to complete payment, returning through `/api/payu-return` where `/api/verify-payment` verifies the full captured INR amount server-side via `GET /payment-links/{invoiceNumber}`. You can also point PayU's Payment Link webhook to `/api/payu-webhook` for automatic confirmation if a customer closes the page mid-payment; staff can also use **Check PayU** to reconcile the payment link. Check the provider before cancelling an unresolved order. There is no automatic refund initiation. Return the full amount through PayU first, then use **Record refund** once.
 - Paid orders move from Confirmed to Preparing to Ready for pickup. Collection checks the code and order state in one transaction. Only unprepared cancellations or refunds return stock. The kitchen sound button needs a tap to enable browser audio.
 - Finance uses Asia/Kolkata time. Gross verified revenue includes payments on their verification dates. Net revenue subtracts refunds on their recording dates. Net profit also subtracts recorded expenses. Average order value divides gross by verified orders. Pending amounts never enter collected revenue.
 
@@ -147,5 +147,5 @@ The [food assets](public/food) were generated with the built-in image generation
 
 - [Firestore transaction semantics](https://firebase.google.com/docs/firestore/manage-data/transactions)
 - [Firebase Admin ID token verification](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
-- [Razorpay Standard Checkout integration](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/)
-- [Razorpay payment lookup](https://razorpay.com/docs/api/payments/fetch-with-id/)
+- [PayU Payment Links API](https://docs.payu.in/reference/create-payment-links-api)
+- [PayU Fetch Payment Link Status](https://docs.payu.in/reference/fetch-payment-link-details-api)

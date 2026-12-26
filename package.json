@@ -26,7 +26,6 @@
     "lucide-react": "^0.562.0",
     "pg": "^8.23.1",
     "qrcode.react": "^4.2.0",
-    "razorpay": "^2.9.9",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.5.0",

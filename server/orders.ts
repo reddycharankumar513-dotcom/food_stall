@@ -270,7 +270,7 @@ export async function place(
       check(
         (b.method === "online" && s.online && gatewayEnabled(db)) ||
           (b.method === "cash" && s.cash),
-        "Online orders only accept Razorpay or Cash at stall.",
+        "Online orders only accept PayU or Cash at stall.",
       );
     }
     check(!s.pickupRequired || b.pickup, "Choose a pickup time.");

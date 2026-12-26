@@ -25,7 +25,7 @@ export default function Reports({ data, page, refresh }: PanelProps) {
       await api("settings", {
         ...data.config,
         [field]: value,
-        ...(field === "open" && value && data.razorpayConfigured
+        ...(field === "open" && value && data.payuConfigured
           ? { online: true }
           : {}),
       });
@@ -169,7 +169,7 @@ export default function Reports({ data, page, refresh }: PanelProps) {
           </div>
           <Notice error={error} />
           <small>
-            Online orders accept Razorpay and Cash at stall. Offline orders
+            Online orders accept PayU and Cash at stall. Offline orders
             accept Cash at stall and UPI QR.
           </small>
           {busy && <small>Updating order settings…</small>}

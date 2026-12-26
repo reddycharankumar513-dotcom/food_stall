@@ -2,11 +2,11 @@
 import { preview } from "vite";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { memory } from "../server/store.ts";
 import { seedDemo } from "../server/demo.ts";
 import { api } from "../server/http.ts";
-import { razorpayTransport } from "../server/razorpay.ts";
+import { payuTransport } from "../server/payu.ts";
 const db = memory();
 await seedDemo(db);
 await db.tx(async (t) =>
@@ -33,7 +33,8 @@ const server = await preview({
   ],
 });
 const initialFetch = globalThis.fetch;
-const origCreateClient = razorpayTransport.createClient;
+const origCreateLink = payuTransport.createLink;
+const origGetLink = payuTransport.getLink;
 let browser;
 const errors = [];
 async function setup(path, width = 1300, beforeGoto) {
@@ -87,33 +88,52 @@ try {
   await isolated.tx(async (t) =>
     t.put("settings/store", { ...cfg, open: false, online: false }),
   );
-  process.env.RAZORPAY_KEY_ID = "rzp_test_mock";
-  process.env.RAZORPAY_KEY_SECRET = randomUUID();
-  let mockOrderSeq = 0;
-  let mockAmount = 6900;
-  razorpayTransport.createClient = () => ({
-    orders: {
-      create: async (args) => {
-        mockAmount = args.amount;
-        return {
-          id: "order_test_" + ++mockOrderSeq,
-          amount: args.amount,
-          currency: args.currency,
-        };
-      },
-    },
-    payments: {
-      fetch: async (paymentId) => ({
-        id: paymentId,
-        order_id: "order_test_" + mockOrderSeq,
-        currency: "INR",
-        amount: mockAmount,
-        status: "captured",
-        captured: true,
-        amount_refunded: 0,
-      }),
-    },
-  });
+  process.env.PAYU_CLIENT_ID = "client_test_mock";
+  process.env.PAYU_CLIENT_SECRET = randomUUID();
+  process.env.PAYU_MERCHANT_ID = "merchant_test_mock";
+  let mockLinks = new Map();
+  let mockPaid = false;
+  payuTransport.createLink = async (args) => {
+    mockLinks.set(args.invoiceNumber, {
+      successURL: args.successURL,
+      failureURL: args.failureURL,
+      subAmount: args.subAmount,
+    });
+    return {
+      invoiceNumber: args.invoiceNumber,
+      paymentLink: `https://mock.payu.test/pay/${encodeURIComponent(args.invoiceNumber)}`,
+      totalAmount: args.subAmount,
+      status: "active",
+    };
+  };
+  payuTransport.getLink = async (invoiceNumber) => {
+    const info = mockLinks.get(invoiceNumber);
+    return {
+      invoiceNumber,
+      paymentLink: `https://mock.payu.test/pay/${encodeURIComponent(invoiceNumber)}`,
+      currency: "INR",
+      totalAmount: info?.subAmount ?? 69,
+      totalAmountCollected: mockPaid ? (info?.subAmount ?? 69) : 0,
+      status: mockPaid ? "paid" : "active",
+      transactions: mockPaid
+        ? [{ mihpayid: "mih_" + invoiceNumber, status: "success", amount: info?.subAmount ?? 69 }]
+        : [],
+    };
+  };
+  const routePayuPage = async (p) => {
+    await p.route("https://mock.payu.test/pay/*", (route) => {
+      const invoice = decodeURIComponent(route.request().url().split("/pay/")[1] || "");
+      const info = mockLinks.get(invoice);
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<html><body>
+          <h1>PayU Mock Checkout</h1>
+          <a id="payu-success" href="${info.successURL}">Complete payment</a>
+          <a id="payu-fail" href="${info.failureURL}">Cancel payment</a>
+        </body></html>`,
+      });
+    });
+  };
   const setupCode = randomUUID(),
     testPassword = randomUUID();
   const testEmail = "owner@example.test";
@@ -154,8 +174,8 @@ try {
   await click(owner, "Sign in");
   await owner.getByRole("heading", { name: "Overview" }).waitFor();
   await click(owner, "Payments");
-  await click(owner, "Enable Razorpay");
-  await owner.getByText("Razorpay · Enabled").waitFor();
+  await click(owner, "Enable PayU");
+  await owner.getByText("PayU · Enabled").waitFor();
   await click(owner, "Offline orders");
   await owner.getByText("Offline orders · Open · Online orders · Paused").waitFor();
   await click(owner, "Add Bun Parotta · Veg Curry");
@@ -184,25 +204,7 @@ try {
   await owner.getByRole("switch", { name: "Online orders" }).click();
   await owner.getByText("Online orders", { exact: true }).waitFor();
   assert.equal((await isolated.get("settings/store")).open, true);
-  const signature = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-    .update("order_test_1|pay_test_1")
-    .digest("hex");
-  const customer = await setup("/", 390, async (p) => {
-    await p.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
-      route.fulfill({
-        contentType: "application/javascript",
-        body: `window.Razorpay=class {
-          constructor(options){this.options=options;this.events={}}
-          on(ev,cb){this.events[ev]=cb}
-          open(){
-            const opts=this.options;
-            if(document.querySelector("dialog[open]") || opts.order_id!=="order_test_1" || opts.amount!==6900) throw Error("Invalid checkout");
-            opts.handler({razorpay_payment_id:"pay_test_1",razorpay_order_id:"order_test_1",razorpay_signature:"${signature}"});
-          }
-        }`,
-      }),
-    );
-  });
+  const customer = await setup("/", 390, routePayuPage);
   try {
     await click(customer, "Add Bun Parotta · Veg Curry");
     await customer.locator(".cart-toggle").click();
@@ -210,21 +212,24 @@ try {
     await customer.locator("dialog .choices button").first().waitFor();
     assert.deepEqual(
       await customer.locator("dialog .choices button").allTextContents(),
-      ["Razorpay", "Cash at stall"],
+      ["PayU", "Cash at stall"],
     );
     await click(customer, "Cash at stall");
     await customer.getByText("Place order · ₹69", { exact: true }).waitFor();
-    await click(customer, "Razorpay");
+    await click(customer, "PayU");
     await input(customer, "name", "Online Buyer");
     await input(customer, "mobile", "9000000000");
-    await click(customer, "Pay with Razorpay · ₹69");
+    mockPaid = true;
+    await click(customer, "Pay with PayU · ₹69");
+    await customer.locator("#payu-success").click();
     await customer.locator(".receipt").getByText("LP-0002").waitFor();
     assert.equal((await isolated.list("order_ids")).length, 2);
   } finally {
+    mockPaid = false;
     await customer.close();
   }
   console.log(
-    "Offline cash/UPI and online Razorpay/cash checkout, mobile layout and sequential receipts passed",
+    "Offline cash/UPI and online PayU/cash checkout, mobile layout and sequential receipts passed",
   );
   await owner.close();
   delete process.env.LP_ADMIN_SETUP;
@@ -234,23 +239,7 @@ try {
   );
   endpoint = api(db);
   console.log("Owner setup, sign-in, session persistence and sign-out passed");
-  const store = await setup("/", 390, async (p) => {
-    await p.route("https://checkout.razorpay.com/v1/checkout.js", (route) =>
-      route.fulfill({
-        contentType: "application/javascript",
-        body: `window.Razorpay=class {
-          constructor(options){this.options=options;this.events={}}
-          on(ev,cb){this.events[ev]=cb}
-          open(){
-            const opts=this.options;
-            if(window.__dismissRazorpay){ opts.modal?.ondismiss?.(); return; }
-            if(window.__failRazorpay){ this.events["payment.failed"]?.({error:{description:"Card declined"}}); return; }
-            opts.handler({razorpay_payment_id:"pay_db_" + opts.order_id,razorpay_order_id:opts.order_id,razorpay_signature:""});
-          }
-        }`,
-      }),
-    );
-  });
+  const store = await setup("/", 390, routePayuPage);
   const admin = await setup("/admin");
   const kitchen = await setup("/kitchen");
   await store.locator(".card").first().waitFor();
@@ -365,48 +354,22 @@ try {
   await store.locator("dialog .choices button").first().waitFor();
   assert.deepEqual(
     await store.locator("dialog .choices button").allTextContents(),
-    ["Razorpay", "Cash at stall"],
+    ["PayU", "Cash at stall"],
   );
   await input(store, "name", "Demo Customer");
   await input(store, "mobile", "9000000000");
-  await store.route("**/api/create-order", async (route) => {
-    const response = await route.fetch();
-    const opts = await response.json();
-    const sig = createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-      .update(opts.order_id + "|pay_db_" + opts.order_id)
-      .digest("hex");
-    await store.evaluate((s) => {
-      window.__sig = s;
-    }, sig);
-    return route.fulfill({ json: opts });
-  });
-  await store.route("**/api/verify-payment", async (route) => {
-    const req = route.request().postDataJSON();
-    const sig = await store.evaluate(() => window.__sig);
-    return route.continue({
-      postData: JSON.stringify({ ...req, razorpay_signature: sig }),
-    });
-  });
-  await store.evaluate(() => {
-    window.__dismissRazorpay = true;
-  });
+  mockPaid = false;
   await store.locator("dialog .primary").click();
-  await store.getByText("Pay ₹69 with Razorpay").waitFor();
-  await store.getByText("Payment cancelled. You can retry payment below.").waitFor();
+  await store.locator("#payu-fail").click();
+  await store.getByText("Pay ₹69 with PayU").waitFor();
+  await store.getByText("Payment was not completed on PayU. Retry payment below.").waitFor();
   const pending = await store.locator(".receipt h3").innerText();
   await checkStall(store.locator(".receipt"));
   assert.equal(pending, "PAY-0001");
   assert.equal(await store.locator(".receipt .qr").count(), 0);
-  await store.evaluate(() => {
-    window.__dismissRazorpay = false;
-    window.__failRazorpay = true;
-  });
-  await click(store, "Pay ₹69 with Razorpay");
-  await store.getByText("Card declined").waitFor();
-  await store.evaluate(() => {
-    window.__failRazorpay = false;
-  });
-  await click(store, "Pay ₹69 with Razorpay");
+  mockPaid = true;
+  await click(store, "Pay ₹69 with PayU");
+  await store.locator("#payu-success").click();
   await store.getByText("Order ID", { exact: true }).waitFor();
   const id = await store.locator(".receipt h3").innerText();
   const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
@@ -441,7 +404,7 @@ try {
   await store.getByText("Completed", { exact: true }).waitFor();
   assert.equal(await store.locator(".receipt h3").innerText(), id);
   await click(store, "Close");
-  console.log("Online Razorpay checkout, kitchen and collection passed");
+  console.log("Online PayU checkout, kitchen and collection passed");
   // Place food offline order via UPI QR in Offline orders.
   await click(admin, "Offline orders");
   await click(admin, "Add Bun Parotta · Non-Veg Curry");
@@ -589,10 +552,12 @@ try {
     "Menu photos, stock, prices, expenses, net profit and mobile settings passed",
   );
 } finally {
-  razorpayTransport.createClient = origCreateClient;
+  payuTransport.createLink = origCreateLink;
+  payuTransport.getLink = origGetLink;
   globalThis.fetch = initialFetch;
-  delete process.env.RAZORPAY_KEY_SECRET;
-  delete process.env.RAZORPAY_KEY_ID;
+  delete process.env.PAYU_CLIENT_SECRET;
+  delete process.env.PAYU_CLIENT_ID;
+  delete process.env.PAYU_MERCHANT_ID;
   await browser?.close();
   await server.close();
 }

@@ -33,6 +33,8 @@ export type Recent = {
   key: string;
   orderId?: string;
   autoPay?: boolean;
+  autoVerify?: boolean;
+  payStatus?: string;
 };
 type CartProps = {
   data: Catalog;
@@ -185,7 +187,7 @@ export function Cart({
               <small>
                 {walkIn
                   ? "Enable Cash at stall or UPI QR in Website settings."
-                  : "Enable Razorpay or Cash at stall in Website settings."}
+                  : "Enable PayU or Cash at stall in Website settings."}
               </small>
             )}
             <button
@@ -342,7 +344,7 @@ export function Checkout({
             <small className="low">
               {walkIn
                 ? "Enable Cash at stall or UPI QR in Website settings."
-                : "Razorpay and Cash at stall are unavailable for online orders right now."}
+                : "PayU and Cash at stall are unavailable for online orders right now."}
             </small>
           )}
         </fieldset>
@@ -393,7 +395,7 @@ export function Checkout({
           </p>
         )}
         {method === "online" && available.includes("online") && (
-          <p>Razorpay checkout will open immediately after placing your order.</p>
+          <p>PayU payment page will open immediately after placing your order.</p>
         )}
         <Notice error={error} />
         <button
@@ -403,7 +405,7 @@ export function Checkout({
           {busy
             ? "Placing order…"
             : method === "online"
-              ? "Pay with Razorpay · " + money(hold.total)
+              ? "Pay with PayU · " + money(hold.total)
               : "Place order · " + money(hold.total)}
         </button>
         <button type="button" disabled={busy} className="link" onClick={back}>
@@ -542,98 +544,31 @@ async function postJson<T = unknown>(url: string, body: object): Promise<T> {
     throw Error(typeof result?.error === "string" ? result.error : unavailable);
   return result;
 }
-export async function payRazorpay(
-  current: Recent | { id: string },
-  prefill?: { name?: string; contact?: string },
-) {
+export async function payPayU(current: Recent | { id: string }) {
   const counter = !("key" in current);
-  const options = counter
-    ? await api<{ order_id: string; amount: number; currency?: string; key?: string }>(
-        "counterGateway",
-        current,
-      )
+  const result = counter
+    ? await api<{
+        payment_url?: string;
+        invoice_number?: string;
+        confirmed?: boolean;
+      }>("counterGateway", current)
     : await postJson<{
-        order_id: string;
-        amount: number;
-        currency?: string;
-        key?: string;
+        payment_url?: string;
+        invoice_number?: string;
+        confirmed?: boolean;
       }>("/api/create-order", current);
-  type Widget = new (opts: object) => {
-    open: () => void;
-    on?: (event: string, cb: (res: { error?: { description?: string } }) => void) => void;
-  };
-  const w = window as Window & { Razorpay?: Widget };
-  if (!w.Razorpay)
-    await new Promise<void>((resolve, reject) => {
-      const tag = document.createElement("script");
-      tag.src = "https://checkout.razorpay.com/v1/checkout.js";
-      tag.onload = () => resolve();
-      tag.onerror = () => reject(Error("Unable to load Razorpay."));
-      document.head.appendChild(tag);
-    });
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let verifying = false;
-    const finish = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      if (err) reject(err);
-      else resolve();
-    };
-    const rzp = new w.Razorpay!({
-      ...options,
-      key: options.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
-      currency: options.currency || "INR",
-      name: "LIVE PAROTTA",
-      description: "Kerala Specials · Stall No. 16",
-      ...(prefill &&
-        (prefill.name || prefill.contact) && {
-          prefill: {
-            ...(prefill.name && { name: prefill.name }),
-            ...(prefill.contact && { contact: prefill.contact }),
-          },
-        }),
-      theme: { color: "#ef5318" },
-      modal: {
-        ondismiss: () => {
-          if (!verifying)
-            finish(Error("Payment cancelled. You can retry payment below."));
-        },
-      },
-      handler: async (response: object) => {
-        if (verifying) return;
-        verifying = true;
-        try {
-          if (counter) {
-            await api("counterVerify", { ...response, ...current });
-          } else {
-            await postJson("/api/verify-payment", { ...response, ...current });
-          }
-          finish();
-        } catch (err) {
-          finish(
-            err instanceof Error
-              ? err
-              : Error(
-                  counter
-                    ? "Use Check Razorpay before collecting another payment."
-                    : "Ask staff to check Razorpay before retrying payment.",
-                ),
-          );
-        }
-      },
-    });
-    rzp.on?.("payment.failed", (resp) => {
-      if (!verifying)
-        finish(
-          Error(
-            resp?.error?.description ||
-              "Payment failed. Please try again or use another method.",
-          ),
-        );
-    });
-    rzp.open();
-  });
+  if (result.confirmed) return;
+  if (!result.payment_url) throw Error("PayU payment link is unavailable.");
+  if (counter) {
+    const tab = window.open(
+      result.payment_url,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    if (!tab) window.location.assign(result.payment_url);
+    return;
+  }
+  window.location.assign(result.payment_url);
 }
 export function Track({
   history,
@@ -651,6 +586,7 @@ export function Track({
   const { error, busy, run } = useTask();
   const [paying, setPaying] = useState(false);
   const autoPaid = useRef("");
+  const autoVerified = useRef("");
   const {
     data,
     refresh,
@@ -680,14 +616,28 @@ export function Track({
     void run(async () => {
       setPaying(true);
       try {
-        await payRazorpay(current, {
-          name: data.name,
-          contact: data.mobile,
-        });
+        await payPayU(current);
       } finally {
         setPaying(false);
-        await refresh();
       }
+    });
+  }, [current, data]);
+  useEffect(() => {
+    if (
+      !current?.autoVerify ||
+      autoVerified.current === current.id ||
+      data?.id !== current.id ||
+      data.method !== "online" ||
+      data.stage !== "Pending payment"
+    )
+      return;
+    autoVerified.current = current.id;
+    void run(async () => {
+      await postJson("/api/verify-payment", {
+        id: current.id,
+        key: current.key,
+      });
+      await refresh();
     });
   }, [current, data, refresh]);
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -701,8 +651,6 @@ export function Track({
       select({ id: r.id, key: r.key, orderId: r.orderId });
     });
   }
-  // A native modal makes the rest of the page, including Razorpay's iframe, inert.
-  if (paying) return null;
   return (
     <Modal title={current ? "Order receipt" : "Track Order"} close={close}>
       {current ? (
@@ -711,26 +659,45 @@ export function Track({
             <>
               <Receipt key={receiptNumber(data)} order={data} config={config} />
               {data.method === "online" && data.stage === "Pending payment" && (
-                <button
-                  className="primary"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      setPaying(true);
-                      try {
-                        await payRazorpay(current, {
-                          name: data.name,
-                          contact: data.mobile,
+                <>
+                  {current.payStatus === "failure" && !error && (
+                    <Notice error="Payment was not completed on PayU. Retry payment below." />
+                  )}
+                  <button
+                    className="primary"
+                    disabled={busy || paying}
+                    onClick={() =>
+                      void run(async () => {
+                        setPaying(true);
+                        try {
+                          await payPayU(current);
+                        } finally {
+                          setPaying(false);
+                        }
+                      })
+                    }
+                  >
+                    {paying
+                      ? "Opening PayU…"
+                      : `Pay ${money(data.total)} with PayU`}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || paying}
+                    onClick={() =>
+                      void run(async () => {
+                        await postJson("/api/verify-payment", {
+                          id: current.id,
+                          key: current.key,
                         });
-                      } finally {
-                        setPaying(false);
                         await refresh();
-                      }
-                    })
-                  }
-                >
-                  Pay {money(data.total)} with Razorpay
-                </button>
+                      })
+                    }
+                  >
+                    Check payment status
+                  </button>
+                </>
               )}
             </>
           ) : loadError ? (

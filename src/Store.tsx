@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowDown,
@@ -172,6 +172,23 @@ export default function Store() {
   const [search, find] = useState("");
   const [veg, toggle] = useState(false);
   const [modal, open] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("payu_id")?.trim() || "";
+    const key = params.get("payu_key")?.trim() || "";
+    const payStatus = params.get("payu_status")?.trim() || "";
+    if (!id || !key) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    track({
+      id,
+      key,
+      ...(payStatus === "success"
+        ? { autoVerify: true }
+        : payStatus
+          ? { payStatus }
+          : {}),
+    });
+  }, []);
   if (!data)
     return (
       <main className="loading">

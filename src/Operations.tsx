@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Printer, ScanLine, Volume2, VolumeX } from "lucide-react";
-import { Cart, Receipt, payRazorpay } from "./checkout";
+import { Cart, Receipt, payPayU } from "./checkout";
 import { Counter, PaymentStatus } from "./Counter";
 import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
@@ -177,7 +177,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       pick(id);
       open("");
       try {
-        await payRazorpay({ id });
+        await payPayU({ id });
       } finally {
         await refresh();
         open("receipt");
@@ -189,17 +189,17 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         <>
           {o.method === "online" ? (
             <>
-              {o.walkIn && data.razorpayConfigured && (
+              {o.walkIn && data.payuConfigured && (
                 <button
-                  className="razorpay"
+                  className="payu"
                   onClick={() => collectOnline(o.id)}
                 >
-                  Pay {money(o.total)} with Razorpay
+                  Pay {money(o.total)} with PayU
                 </button>
               )}
               {(!o.walkIn || o.gateway) && (
                 <button onClick={() => change(o.id, "reconcile")}>
-                  Check Razorpay
+                  Check PayU
                 </button>
               )}
             </>
@@ -291,11 +291,11 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             void run(async () => {
               if (
                 !window.confirm(
-                  "Enable Razorpay for online orders?",
+                  "Enable PayU for online orders?",
                 )
               )
                 return;
-              await api("enableRazorpay");
+              await api("enablePayU");
               await refresh();
             })
           }

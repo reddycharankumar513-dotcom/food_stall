@@ -145,6 +145,5 @@ export const change = z.object({
 export const getId = z.object({ id });
 export const verify = z.object({
   id,
-  razorpay_payment_id: id,
-  razorpay_signature: z.string().regex(/^[a-f0-9]{64}$/),
+  key: text.optional(),
 });

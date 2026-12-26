@@ -238,7 +238,7 @@
 .gateway-status small {
   color: #76594b;
 }
-.actions .razorpay {
+.actions .payu {
   background: var(--deep);
 }
 @media (max-width: 530px) {

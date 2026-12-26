@@ -109,7 +109,7 @@ export async function board(db: Db, me: Staff, kitchen = false) {
     ]);
   return {
     ...data,
-    razorpayConfigured: gatewayEnabled(db),
+    payuConfigured: gatewayEnabled(db),
     ownerLogin: !!db.ownerLogin && !db.demo && me.id === ownerId,
     me,
     orders,
@@ -159,20 +159,20 @@ export async function manage(
       t.remove(path);
       t.remove("inventory/" + id);
       detail = itemLabel(item);
-    } else if (action === "enableRazorpay") {
-      check(gatewayEnabled(db), "Configure Razorpay server keys first.");
+    } else if (action === "enablePayU") {
+      check(gatewayEnabled(db), "Configure PayU server credentials first.");
       const cfg = await readConfig(t);
       t.put("settings/store", { ...cfg, online: true });
-      detail = "Razorpay enabled for online orders";
+      detail = "PayU enabled for online orders";
     } else if (action === "settings") {
       const cfg = v.config.parse(input);
       check(
         !cfg.online || gatewayEnabled(db),
-        "Configure Razorpay server keys first.",
+        "Configure PayU server credentials first.",
       );
       check(
         !cfg.open || cfg.online || cfg.cash,
-        "Enable Razorpay or Cash at stall to accept online orders.",
+        "Enable PayU or Cash at stall to accept online orders.",
       );
       check(
         !cfg.offlineOpen || cfg.cash || cfg.upi,
