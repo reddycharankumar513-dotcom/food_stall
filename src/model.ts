@@ -49,12 +49,21 @@ export const choiceLabel = (item: Pick<Item, "veg" | "curry">) =>
   item.curry ? curryLabel(item) : item.veg ? "Veg" : "Non-Veg";
 export const productKey = (
   item: Pick<Item, "productId" | "category" | "name" | "addon">,
-) =>
-  item.productId?.trim() ||
-  (item.addon ? "addon:" : "") +
+) => {
+  if (item.productId?.trim()) return item.productId.trim();
+  const normalizedName = (
+    item.name === "Nool Poratta" ? "Nool Parotta" : item.name
+  )
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  return (
+    (item.addon ? "addon:" : "") +
     item.category.trim().toLowerCase() +
     ":" +
-    item.name.trim().toLowerCase();
+    normalizedName
+  );
+};
 export const hasVegPair = (
   items: Pick<Item, "productId" | "name" | "category" | "veg" | "addon">[],
   item: Pick<Item, "productId" | "name" | "category" | "veg" | "addon">,

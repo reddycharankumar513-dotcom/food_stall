@@ -21,7 +21,11 @@ import {
 } from "./orders.js";
 import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
-import { defaultItemDescription } from "./menu.js";
+import { defaultItemDescription, defaultMeals } from "./menu.js";
+
+const defaultProductIds = new Map(
+  defaultMeals(0).map((m) => [m.id, m.productId]),
+);
 import { gatewayEnabled } from "./paymentConfig.js";
 import { ownerId } from "./owner.js";
 
@@ -46,6 +50,7 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
     .filter((i) => menuCategory(i.category) && (staff || i.enabled))
     .map((i) => ({
       ...i,
+      productId: i.productId || defaultProductIds.get(i.id),
       name: i.name === "Nool Poratta" ? "Nool Parotta" : i.name,
       description: defaultItemDescription(i),
     }))
