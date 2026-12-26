@@ -3,6 +3,7 @@ import {
   categories,
   emptyConfig,
   type Catalog,
+  type Config,
   type Item,
 } from "../src/model.js";
 import { setItem } from "./orders.js";
@@ -147,7 +148,30 @@ export async function installMenu(t: Tx, demo: boolean) {
       stock: demo ? 40 : 0,
     });
   }
-  t.put("settings/menu_version", { version: 3 });
+  t.put("settings/menu_version", { version: 4 });
+}
+
+export async function syncMenu(t: Tx) {
+  const version =
+    (await t.get<{ version: number }>("settings/menu_version"))?.version ?? 0;
+  if (version >= 4) return;
+  for (const item of defaultMeals(0)) {
+    if (!(await t.get<Item>("menu_items/" + item.id))) setItem(t, item);
+  }
+  categories.forEach((name, position) =>
+    t.put("categories/" + position, { name, position }),
+  );
+  const store = await t.get<Config>("settings/store");
+  if (store) {
+    const next = {
+      ...store,
+      location: store.location || emptyConfig.location,
+      contact: store.contact || emptyConfig.contact,
+    };
+    if (next.location !== store.location || next.contact !== store.contact)
+      t.put("settings/store", next);
+  }
+  t.put("settings/menu_version", { version: 4 });
 }
 
 export async function initializeStall(t: Tx) {

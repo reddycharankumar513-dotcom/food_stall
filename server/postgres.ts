@@ -1,7 +1,7 @@
 import { Pool, type PoolClient, type QueryResult } from "pg";
 import { supabaseRoot } from "./supabase-root.js";
 import { mapReads, type Db, type Read, type Tx } from "./store.js";
-import { initializeStall } from "./menu.js";
+import { initializeStall, syncMenu } from "./menu.js";
 import { check } from "./orders.js";
 import type { Staff } from "../src/model.js";
 
@@ -217,6 +217,7 @@ export async function postgresStore(
         throw new Error("Stall table must be private with row-level security.");
     }
     if (!existing.rows[0].name) await changes(table, client, initializeStall);
+    else await changes(table, client, syncMenu);
     // Bootstrap only an explicitly selected, confirmed Auth user. A public
     // signup can never grant itself staff privileges.
     const uid = !prisma && process.env.SUPABASE_ADMIN_UID;

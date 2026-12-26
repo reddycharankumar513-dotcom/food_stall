@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { memory } from "../server/store.js";
 import { seedDemo } from "../server/demo.js";
+import { syncMenu } from "../server/menu.js";
 import {
   checkoutId,
   expire,
@@ -135,10 +136,29 @@ test("previous demo menu is hidden once, preserving the extra and receipts", asy
   assert.equal(data.items.filter((i) => !i.addon).length, 12);
   assert.equal(data.items.find((i) => i.addon)?.price, 2500);
   assert.deepEqual(await db.get("receipts/sample"), { order: "LP-0001" });
-  assert.equal(
-    (await catalog(db, true)).items.find((i) => i.id === "item1")?.enabled,
-    false,
-  );
+  assert.equal((await catalog(db, true)).items.find((i) => i.id === "item1")?.enabled, false);
+});
+
+test("syncMenu adds newly added default dishes and fills empty stall defaults without overwriting stock", async () => {
+  const db = memory();
+  await seedDemo(db);
+  await db.tx(async (t) => {
+    t.put("settings/menu_version", { version: 3 });
+    t.remove("menu_items/kaju");
+    t.remove("menu_items/formal-nonveg");
+    const bun = await t.get<{ stock: number; price: number }>("menu_items/bun-veg");
+    t.put("menu_items/bun-veg", { ...bun, stock: 7, price: 7500 });
+    const store = await t.get<{ location: string; contact: string }>("settings/store");
+    t.put("settings/store", { ...store, location: "", contact: "" });
+  });
+  await db.tx(syncMenu);
+  const data = await catalog(db);
+  assert.equal(data.items.find((i) => i.id === "bun-veg")?.stock, 7);
+  assert.equal(data.items.find((i) => i.id === "bun-veg")?.price, 7500);
+  assert.equal(data.items.find((i) => i.id === "kaju")?.price, 9900);
+  assert.equal(data.items.find((i) => i.id === "formal-nonveg")?.price, 8900);
+  assert.equal(data.config.location, "Stall No. 16");
+  assert.equal(data.config.contact, "8500282097, 6300192136, 9515319643");
 });
 test("previously saved drinks are excluded from ordering and staff menus", async () => {
   const db = await setup();
