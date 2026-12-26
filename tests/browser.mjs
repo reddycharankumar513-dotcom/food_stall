@@ -556,6 +556,7 @@ try {
   await input(admin, "amount", "10");
   await click(admin, "Save entry");
   await admin.getByText("Profit payout recorded").waitFor();
+  await admin.locator("footer").getByText(/Kerala Specials · Oru Parotta · Stall No\. 16/).waitFor();
   await admin.setViewportSize({ width: 375, height: 800 });
   assert.equal(
     await admin.evaluate(
@@ -575,6 +576,7 @@ try {
   await click(admin, "Website settings");
   await admin.locator(".qr").waitFor();
   await checkStall(admin.locator(".qr"));
+  await admin.locator("footer").getByText(/Kerala Specials · Oru Parotta · Stall No\. 16/).waitFor();
   await admin.setViewportSize({ width: 375, height: 800 });
   assert.equal(
     await admin.evaluate(

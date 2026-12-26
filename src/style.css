@@ -711,6 +711,10 @@ footer {
   font-weight: 800;
   flex-wrap: wrap;
 }
+footer.staff-footer {
+  margin: 40px 0 0;
+  padding: 24px 0 8px;
+}
 .footer-info,
 .footer-meta,
 .footer-contacts,

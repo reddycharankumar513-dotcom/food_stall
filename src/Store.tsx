@@ -30,7 +30,16 @@ import {
   type Basket,
 } from "./model";
 import { api, useLive, useSaved } from "./client";
-import { Brand, Modal, Qty, Switch, Notice, StallName } from "./ui";
+import {
+  Brand,
+  ContactLinks,
+  Modal,
+  Qty,
+  StallFooter,
+  Switch,
+  Notice,
+  StallName,
+} from "./ui";
 import { Cart, Track, type Recent } from "./checkout";
 
 const icons: Record<string, typeof LayoutGrid> = {
@@ -147,26 +156,6 @@ function groupDishes(items: Item[]) {
     else groups.set(key, [item]);
   }
   return [...groups.values()];
-}
-function ContactLinks({ contact }: { contact: string }) {
-  return (
-    <>
-      {(contact || "8500282097, 6300192136, 9515319643")
-        .split(",")
-        .map((n) => n.trim())
-        .filter(Boolean)
-        .map((phone) => {
-          const digits = phone.replace(/[^+\d]/g, "");
-          return digits.length >= 7 ? (
-            <a key={phone} href={"tel:" + digits}>
-              {phone}
-            </a>
-          ) : (
-            <span key={phone}>{phone}</span>
-          );
-        })}
-    </>
-  );
 }
 export default function Store() {
   const { data, error, refresh } = useLive<Catalog>("store", () =>
@@ -445,28 +434,13 @@ export default function Store() {
               )}
             </section>
       </main>
-      <footer className="wrap">
-        <div className="footer-info">
-          <Brand logo={s.logo} />
-          <div className="footer-meta">
-            <strong>
-              Kerala Specials · Oru Parotta · {s.location || "Stall No. 16"}
-            </strong>
-            <div className="footer-contacts">
-              <Phone size={15} />
-              <ContactLinks contact={s.contact} />
-            </div>
-          </div>
-        </div>
-        <div className="footer-links">
-          <button type="button" className="link" onClick={() => open("stall")}>
-            Stall Info
-          </button>
-          <a href="/admin">Staff sign in</a>
-          <a href="/kitchen">Kitchen</a>
-          {data.demo && <small>Local demo</small>}
-        </div>
-      </footer>
+      <StallFooter config={s} demo={data.demo}>
+        <button type="button" className="link" onClick={() => open("stall")}>
+          Stall Info
+        </button>
+        <a href="/admin">Staff sign in</a>
+        <a href="/kitchen">Kitchen</a>
+      </StallFooter>
       {count > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
           <ShoppingBag size={18} />

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Minus, Plus, X, ImagePlus } from "lucide-react";
+import { Minus, Plus, X, ImagePlus, Phone } from "lucide-react";
 import { motion } from "framer-motion";
 import { message } from "./client";
+import type { Config } from "./model";
 export function Brand({ logo }: { logo?: string }) {
   return (
     <a className="brand" href="/">
@@ -226,5 +227,57 @@ export function Upload({
       </div>
       <Notice error={error} />
     </div>
+  );
+}
+export function ContactLinks({ contact }: { contact: string }) {
+  return (
+    <>
+      {(contact || "8500282097, 6300192136, 9515319643")
+        .split(",")
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((phone) => {
+          const digits = phone.replace(/[^+\d]/g, "");
+          return digits.length >= 7 ? (
+            <a key={phone} href={"tel:" + digits}>
+              {phone}
+            </a>
+          ) : (
+            <span key={phone}>{phone}</span>
+          );
+        })}
+    </>
+  );
+}
+export function StallFooter({
+  config,
+  demo,
+  className = "wrap",
+  children,
+}: {
+  config?: Partial<Pick<Config, "logo" | "location" | "contact">>;
+  demo?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <footer className={className}>
+      <div className="footer-info">
+        <Brand logo={config?.logo} />
+        <div className="footer-meta">
+          <strong>
+            Kerala Specials · Oru Parotta · {config?.location || "Stall No. 16"}
+          </strong>
+          <div className="footer-contacts">
+            <Phone size={15} />
+            <ContactLinks contact={config?.contact || ""} />
+          </div>
+        </div>
+      </div>
+      <div className="footer-links">
+        {children}
+        {demo && <small>Local demo</small>}
+      </div>
+    </footer>
   );
 }

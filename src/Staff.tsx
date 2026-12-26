@@ -1,7 +1,7 @@
 import { useEffect, useState, lazy, Suspense, type FormEvent } from "react";
 import { ArrowLeft, ChefHat, LogOut, PanelLeft, RefreshCw } from "lucide-react";
 import { api, authClient, connected, useLive, useTask } from "./client";
-import { Brand, Field, Notice } from "./ui";
+import { Brand, Field, Notice, StallFooter } from "./ui";
 import type { Board } from "./model";
 import "./staff.css";
 const Operations = lazy(() => import("./Operations"));
@@ -320,6 +320,18 @@ function Dashboard({
         <Suspense fallback={<p>Loading…</p>}>
           <Panel key={page} data={data} page={page} refresh={refresh} />
         </Suspense>
+        <StallFooter
+          config={data.config}
+          demo={data.demo}
+          className="staff-footer no-print"
+        >
+          <a href="/">Menu</a>
+          {!kitchenOnly && (
+            <a href={kitchen ? "/admin" : "/kitchen"}>
+              {kitchen ? "Dashboard" : "Kitchen"}
+            </a>
+          )}
+        </StallFooter>
       </main>
     </div>
   );
