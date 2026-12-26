@@ -187,8 +187,8 @@ try {
     ["Cash at stall", "UPI QR"],
   );
   await click(owner, "Place order · ₹69");
-  await owner.locator(".receipt h3").waitFor();
-  assert.match(await owner.locator(".receipt h3").innerText(), /^PAY\d+$/);
+  await owner.locator(".receipt").waitFor();
+  assert.equal(await owner.locator(".receipt h3").count(), 0);
   await owner.getByRole("dialog").getByText("Accept cash & confirm").click();
   await owner.locator(".receipt").getByText("LP0001").waitFor();
   await click(owner, "Close");
@@ -363,9 +363,8 @@ try {
   await store.locator("#payu-fail").click();
   await store.getByText("Pay ₹69 with PayU").waitFor();
   await store.getByText("Payment was not completed on PayU. Retry payment below.").waitFor();
-  const pending = await store.locator(".receipt h3").innerText();
   await checkStall(store.locator(".receipt"));
-  assert.equal(pending, "PAY0001");
+  assert.equal(await store.locator(".receipt h3").count(), 0);
   assert.equal(await store.locator(".receipt .soft").count(), 0);
   assert.equal(await store.locator(".receipt .qr").count(), 0);
   mockPaid = true;
@@ -424,17 +423,16 @@ try {
     .locator(".receipt")
     .getByText("Under verification", { exact: true })
     .waitFor();
-  const ref2 = await admin.locator(".receipt h3").innerText();
-  assert.equal(ref2, "PAY0002");
+  assert.equal(await admin.locator(".receipt h3").count(), 0);
   await click(admin, "Close");
   await admin
     .locator("article")
-    .filter({ hasText: ref2 })
+    .filter({ hasText: "PAY0002" })
     .getByText(/₹79/)
     .waitFor();
   await admin
     .locator("article")
-    .filter({ hasText: ref2 })
+    .filter({ hasText: "PAY0002" })
     .getByText("Verify & confirm")
     .click();
   const id2 = "LP0002";

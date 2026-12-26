@@ -439,36 +439,36 @@ export function Receipt({
     <div className="receipt stack">
       <Brand logo={config.logo} />
       <StallName />
-      <div className="receipt-number" aria-live="polite" aria-atomic="true">
-        <small>
-          <strong>{issued ? "Order ID" : "Payment reference"}</strong>
-        </small>
-        <div className="row">
-          <h3>{number}</h3>
-          <button className="link no-print" onClick={copy} type="button">
-            <Copy size={16} /> Copy
-          </button>
+      {issued ? (
+        <div className="receipt-number" aria-live="polite" aria-atomic="true">
+          <small>
+            <strong>Order ID</strong>
+          </small>
+          <div className="row">
+            <h3>{number}</h3>
+            <button className="link no-print" onClick={copy} type="button">
+              <Copy size={16} /> Copy
+            </button>
+          </div>
+          {copyMessage && <small className="no-print">{copyMessage}</small>}
+          {paid && (
+            <small>
+              <strong>
+                Payment confirmed · {when(o.paidAt || o.created)} IST
+              </strong>
+            </small>
+          )}
+          {!paid && (
+            <small>
+              <strong>{when(o.created)} IST</strong>
+            </small>
+          )}
         </div>
-        {copyMessage && <small className="no-print">{copyMessage}</small>}
-        {o.stage === "Pending payment" && (
-          <p>
-            <strong>
-              Keep this reference. Your order ID and pickup QR will appear here
-              after payment is confirmed.
-            </strong>
-          </p>
-        )}
-        {paid && (
-          <small>
-            <strong>Payment confirmed · {when(o.paidAt || o.created)} IST</strong>
-          </small>
-        )}
-        {!paid && (
-          <small>
-            <strong>{when(o.created)} IST</strong>
-          </small>
-        )}
-      </div>
+      ) : (
+        <small>
+          <strong>{when(o.created)} IST</strong>
+        </small>
+      )}
       {!(o.stage === "Pending payment" && o.payment === "Pending") && (
         <div className="soft stack">
           <b>{o.stage}</b>
@@ -704,7 +704,11 @@ export function Track({
             </>
           ) : loadError ? (
             <div className="stack">
-              <b>Track with {receiptNumber(current)}</b>
+              <b>
+                {current.orderId
+                  ? "Track with " + current.orderId
+                  : "Receipt unavailable"}
+              </b>
               <button className="secondary" onClick={refresh}>
                 Retry receipt
               </button>
@@ -753,7 +757,7 @@ export function Track({
               onClick={() => select(r)}
             >
               <Check size={17} />
-              {receiptNumber(r)}
+              {r.orderId || "Pending order"}
             </button>
           ))}
         </form>
