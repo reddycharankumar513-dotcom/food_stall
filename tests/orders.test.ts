@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { memory } from "../server/store.js";
 import { seedDemo } from "../server/demo.js";
-import { syncMenu } from "../server/menu.js";
+import { migrateProductIds, syncMenu } from "../server/menu.js";
 import {
   checkoutId,
   expire,
@@ -14,7 +14,7 @@ import {
 } from "../server/orders.js";
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
-import { hasVegPair, itemLabel } from "../src/model.js";
+import { groupDishes, hasVegPair, itemLabel, type Item } from "../src/model.js";
 import {
   clearPayuTokenCache,
   gateway,
@@ -156,6 +156,165 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
     pairHold.lines.map((l) => l.name),
     ["Chilli Parotta · Veg", "chilli parotta · Non-Veg"],
   );
+});
+
+test("editing variant name, image, description, category or badge preserves productId grouping and Veg-first order", async () => {
+  const db = await setup();
+  const initial = (await catalog(db)).items;
+  const bunVeg = initial.find((i) => i.id === "bun-veg")!;
+  const bunNonVeg = initial.find((i) => i.id === "bun-nonveg")!;
+  assert.equal(bunVeg.productId, "bun");
+  assert.equal(bunNonVeg.productId, "bun");
+
+  // Edit Veg position to be after Non-Veg and edit Non-Veg attributes (name, image, description, category, badge).
+  await manage(
+    db,
+    admin,
+    "saveItem",
+    { ...bunVeg, position: 5 },
+    now,
+    async () => "",
+  );
+  await manage(
+    db,
+    admin,
+    "saveItem",
+    {
+      ...bunNonVeg,
+      name: "Bun Parotta Spicy Salna",
+      image: "/food/killi.webp",
+      description: "Custom non-veg description",
+      category: "Combos",
+      badge: "Chef Pick",
+      position: 0,
+    },
+    now,
+    async () => "",
+  );
+  const edited = (await catalog(db)).items.filter((i) => !i.addon);
+  const groups = groupDishes(edited);
+  const bunGroups = groups.filter((g) => g.all.some((i) => i.id === "bun-veg" || i.id === "bun-nonveg"));
+  assert.equal(bunGroups.length, 1);
+  assert.equal(bunGroups[0].all.length, 2);
+  assert.equal(bunGroups[0].all[0].id, "bun-veg");
+  assert.equal(bunGroups[0].all[1].id, "bun-nonveg");
+  assert.equal(bunGroups[0].all[1].productId, "bun");
+});
+
+test("legacy menus without productId (including variant-suffixed UUID records) and reversed DB order merge safely", async () => {
+  const db = memory();
+  await seedDemo(db);
+  // Replace menu_items with legacy records lacking productId (matching live production pattern).
+  await db.tx(async (t) => {
+    for (const item of await db.list<Item>("menu_items")) t.remove("menu_items/" + item.id);
+    const common = {
+      addon: false,
+      badge: "",
+      curry: true,
+      discount: 0,
+      enabled: true,
+      stock: 25,
+      category: "Parottas",
+    };
+    // Reverse DB position order: Non-Veg at position 0, Veg at position 1.
+    t.put("menu_items/deeba733-e175-48c0-8f5a-7858e317b3bd", {
+      ...common,
+      id: "deeba733-e175-48c0-8f5a-7858e317b3bd",
+      name: "Formal Parotta - Non Veg Curry",
+      description: "Classic flaky parotta non-veg",
+      image: "/api/stall?photo=1111111111111111111111111111111111111111111111111111111111111111",
+      price: 8900,
+      veg: false,
+      position: 0,
+    });
+    t.put("menu_items/formal-veg", {
+      ...common,
+      id: "formal-veg",
+      name: "Formal Parotta - Veg Curry",
+      description: "Classic flaky parotta veg",
+      image: "/food/formal.webp",
+      price: 6900,
+      veg: true,
+      position: 1,
+    });
+    t.put("menu_items/nool-nonveg", {
+      ...common,
+      id: "nool-nonveg",
+      name: "Nool Parotta-Non Veg",
+      description: "String parotta",
+      image: "/food/nool.webp",
+      price: 10900,
+      veg: false,
+      position: 2,
+    });
+    t.put("menu_items/nool-veg", {
+      ...common,
+      id: "nool-veg",
+      name: "Nool Parotta-Veg",
+      description: "String parotta",
+      image: "/food/nool.webp",
+      price: 8900,
+      veg: true,
+      position: 3,
+    });
+    t.put("menu_items/gopi-veg", {
+      ...common,
+      id: "gopi-veg",
+      name: "Gopi Parotta",
+      description: "Gobi parotta",
+      image: "/food/gopi.webp",
+      price: 11900,
+      veg: true,
+      curry: false,
+      position: 4,
+    });
+    t.put("menu_items/476fc67c-51b5-41b7-9099-90ca3499662d", {
+      ...common,
+      id: "476fc67c-51b5-41b7-9099-90ca3499662d",
+      name: "Masala Rosted Kaju",
+      description: "Roasted kaju",
+      image: "/food/kaju.webp",
+      price: 9900,
+      veg: true,
+      curry: false,
+      position: 5,
+    });
+  });
+
+  const beforeMigration = (await catalog(db)).items.filter((i) => !i.addon);
+  // Simulate reversed array order directly into groupDishes as well.
+  const groups = groupDishes([...beforeMigration].reverse());
+  assert.equal(groups.length, 4);
+
+  const formalGroup = groups.find((g) => g.item.productId === "formal")!;
+  assert.equal(formalGroup.item.name, "Formal Parotta");
+  assert.deepEqual(
+    formalGroup.all.map((v) => ({ id: v.id, veg: v.veg, price: v.price })),
+    [
+      { id: "formal-veg", veg: true, price: 6900 },
+      { id: "deeba733-e175-48c0-8f5a-7858e317b3bd", veg: false, price: 8900 },
+    ],
+  );
+
+  const noolGroup = groups.find((g) => g.item.productId === "nool")!;
+  assert.equal(noolGroup.item.name, "Nool Parotta");
+  assert.equal(noolGroup.all[0].veg, true);
+  assert.equal(noolGroup.all[1].veg, false);
+
+  const gopiGroup = groups.find((g) => g.item.name === "Gopi Parotta")!;
+  assert.equal(gopiGroup.all.length, 1);
+  const kajuGroup = groups.find((g) => g.item.name === "Masala Rosted Kaju")!;
+  assert.equal(kajuGroup.all.length, 1);
+
+  // Migration backfills productId without modifying prices, stocks, names, or images.
+  const migrated = await migrateProductIds(db);
+  assert.equal(migrated, 6);
+  assert.equal(await migrateProductIds(db), 0);
+  const storedFormalNonVeg = await db.get<Item>("menu_items/deeba733-e175-48c0-8f5a-7858e317b3bd");
+  assert.equal(storedFormalNonVeg?.productId, "formal");
+  assert.equal(storedFormalNonVeg?.price, 8900);
+  assert.equal(storedFormalNonVeg?.stock, 25);
+  assert.equal(storedFormalNonVeg?.name, "Formal Parotta - Non Veg Curry");
 });
 test("previous demo menu is hidden once, preserving the extra and receipts", async () => {
   const db = memory();

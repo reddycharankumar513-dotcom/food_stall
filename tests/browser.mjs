@@ -344,6 +344,12 @@ try {
   assert.equal(await killiRows.count(), 2);
   assert.equal(await killiRows.nth(0).getAttribute("data-veg"), "true");
   assert.equal(await killiRows.nth(1).getAttribute("data-veg"), "false");
+  for (const card of await store.locator(".card-unified").all()) {
+    const order = await card.locator(".variant-row").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-veg")),
+    );
+    assert.deepEqual(order, ["true", "false"]);
+  }
   await click(store, "Add one Killi Parotta · Veg Curry");
   await click(store, "Add one Killi Parotta · Veg Curry");
   await killiCard.getByText("Add to Cart · ₹398", { exact: true }).waitFor();

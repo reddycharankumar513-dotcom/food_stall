@@ -1,5 +1,6 @@
-import type { Tx } from "./store.js";
+import type { Db, Tx } from "./store.js";
 import {
+  baseDishName,
   categories,
   emptyConfig,
   type Catalog,
@@ -133,6 +134,33 @@ export function closedCatalog(): Catalog {
   };
 }
 
+const defaultProductIds = new Map(
+  defaultMeals(0).map((m) => [m.id, m.productId!]),
+);
+const defaultByBaseName = new Map(
+  defaultMeals(0).map((m) => [
+    m.category.trim().toLowerCase() + ":" + baseDishName(m.name).toLowerCase(),
+    m.productId!,
+  ]),
+);
+
+export function resolveProductId(
+  item: Pick<Item, "id" | "productId" | "name" | "category" | "addon">,
+) {
+  if (item.addon) return undefined;
+  if (item.productId?.trim()) return item.productId.trim();
+  const byId = defaultProductIds.get(item.id);
+  if (byId) return byId;
+  const baseKey =
+    item.category.trim().toLowerCase() +
+    ":" +
+    baseDishName(item.name).toLowerCase();
+  return (
+    defaultByBaseName.get(baseKey) ??
+    (baseKey.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || item.id)
+  );
+}
+
 export async function installMenu(t: Tx, demo: boolean) {
   for (const item of defaultMeals(demo ? 48 : 0)) setItem(t, item);
   if (!(await t.get<Item>("addons/item9"))) {
@@ -149,30 +177,53 @@ export async function installMenu(t: Tx, demo: boolean) {
       stock: demo ? 40 : 0,
     });
   }
-  t.put("settings/menu_version", { version: 4 });
+  t.put("settings/menu_version", { version: 5 });
 }
 
 export async function syncMenu(t: Tx) {
   const version =
     (await t.get<{ version: number }>("settings/menu_version"))?.version ?? 0;
-  if (version >= 4) return;
+  if (version >= 5) return;
+  if (version < 4) {
+    for (const item of defaultMeals(0)) {
+      if (!(await t.get<Item>("menu_items/" + item.id))) setItem(t, item);
+    }
+    categories.forEach((name, position) =>
+      t.put("categories/" + position, { name, position }),
+    );
+    const store = await t.get<Config>("settings/store");
+    if (store) {
+      const next = {
+        ...store,
+        location: store.location || emptyConfig.location,
+        contact: store.contact || emptyConfig.contact,
+      };
+      if (next.location !== store.location || next.contact !== store.contact)
+        t.put("settings/store", next);
+    }
+  }
   for (const item of defaultMeals(0)) {
-    if (!(await t.get<Item>("menu_items/" + item.id))) setItem(t, item);
+    const existing = await t.get<Item>("menu_items/" + item.id);
+    if (existing && !existing.productId) {
+      setItem(t, { ...existing, productId: item.productId });
+    }
   }
-  categories.forEach((name, position) =>
-    t.put("categories/" + position, { name, position }),
-  );
-  const store = await t.get<Config>("settings/store");
-  if (store) {
-    const next = {
-      ...store,
-      location: store.location || emptyConfig.location,
-      contact: store.contact || emptyConfig.contact,
-    };
-    if (next.location !== store.location || next.contact !== store.contact)
-      t.put("settings/store", next);
-  }
-  t.put("settings/menu_version", { version: 4 });
+  t.put("settings/menu_version", { version: 5 });
+}
+
+export async function migrateProductIds(db: Db) {
+  const existing = await db.list<Item>("menu_items");
+  const missing = existing.filter((i) => !i.addon && !i.productId?.trim());
+  if (!missing.length) return 0;
+  await db.tx(async (t) => {
+    for (const item of missing) {
+      const current = await t.get<Item>("menu_items/" + item.id);
+      if (current && !current.productId?.trim()) {
+        setItem(t, { ...current, productId: resolveProductId(current) });
+      }
+    }
+  });
+  return missing.length;
 }
 
 export async function initializeStall(t: Tx) {

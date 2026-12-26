@@ -25,6 +25,7 @@ import {
   money,
   foodSubtotal,
   choiceLabel,
+  groupDishes,
   itemLabel,
   productKey,
   unit,
@@ -141,31 +142,6 @@ function Hero({
     </section>
   );
 }
-// Group same-dish choices (e.g. Veg and Non-Veg) into one card while keeping variant IDs independent.
-function groupDishes(items: Item[]) {
-  const groups = new Map<string, Item[]>();
-  for (const item of items) {
-    const key = productKey(item);
-    const group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
-  }
-  return [...groups.values()].map((group) => {
-    const sorted = [...group].sort((a, b) => Number(b.veg) - Number(a.veg));
-    const head = {
-      ...sorted[0],
-      image: sorted.find((i) => i.image)?.image || sorted[0].image,
-      description:
-        sorted.find((i) => i.description)?.description || sorted[0].description,
-      badge: sorted.find((i) => i.badge)?.badge || sorted[0].badge,
-    };
-    return {
-      item: head,
-      all: sorted,
-      paired: sorted.length > 1 || sorted.some((i) => i.curry),
-    };
-  });
-}
 function ProductCard({
   item,
   paired,
@@ -196,7 +172,10 @@ function ProductCard({
   const [draft, setDraft] = useState<Record<string, number>>({});
 
   if (!choices.length) return null;
-  const first = choices[0];
+  const ordered = [...choices].sort(
+    (a, b) => Number(b.veg) - Number(a.veg) || a.position - b.position,
+  );
+  const first = ordered[0];
   const photo = item.image || first.image || "/mark.svg";
   const desc = item.description || first.description;
   const badge = item.badge || first.badge;
@@ -259,12 +238,12 @@ function ProductCard({
     );
   }
 
-  const draftCount = choices.reduce((sum, c) => sum + (draft[c.id] || 0), 0);
-  const draftTotal = choices.reduce(
+  const draftCount = ordered.reduce((sum, c) => sum + (draft[c.id] || 0), 0);
+  const draftTotal = ordered.reduce(
     (sum, c) => sum + unit(c) * (draft[c.id] || 0),
     0,
   );
-  const anyStock = choices.some((c) => c.stock > 0);
+  const anyStock = ordered.some((c) => c.stock > 0);
 
   return (
     <article className="card card-unified">
@@ -299,7 +278,7 @@ function ProductCard({
         <h3>{item.name}</h3>
         <p>{desc}</p>
         <div className="variant-list">
-          {choices.map((choice) => {
+          {ordered.map((choice) => {
             const available = open && choice.stock > 0;
             const inCart = cart[choice.id] || 0;
             const qty = available ? Math.min(draft[choice.id] || 0, Math.max(0, choice.stock - inCart)) : 0;
@@ -457,10 +436,10 @@ export default function Store() {
       ),
     }))
     .filter(
-      ({ item, all, choices }) =>
+      ({ all, choices }) =>
         choices.length > 0 &&
         (category === "All Items" ||
-          category === item.category ||
+          all.some((i) => i.category === category) ||
           (category === "Saved" && all.some((i) => saved.includes(i.id)))),
     );
   const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);

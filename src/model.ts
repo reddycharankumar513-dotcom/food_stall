@@ -47,21 +47,29 @@ export const curryLabel = (item: Pick<Item, "veg">) =>
   item.veg ? "Veg Curry" : "Non-Veg Curry";
 export const choiceLabel = (item: Pick<Item, "veg" | "curry">) =>
   item.curry ? curryLabel(item) : item.veg ? "Veg" : "Non-Veg";
+export function baseDishName(name: string) {
+  const normalized = (
+    name === "Nool Poratta" ? "Nool Parotta" : name
+  )
+    .trim()
+    .replace(/\s+/g, " ");
+  return normalized
+    .replace(
+      /\s*(?:[-·|]\s*|\(\s*)(?:non[\s-]*veg(?:\s*curry)?|veg(?:\s*curry)?)\s*\)?$/i,
+      "",
+    )
+    .trim();
+}
 export const productKey = (
   item: Pick<Item, "productId" | "category" | "name" | "addon">,
 ) => {
   if (item.productId?.trim()) return item.productId.trim();
-  const normalizedName = (
-    item.name === "Nool Poratta" ? "Nool Parotta" : item.name
-  )
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+  const base = baseDishName(item.name).toLowerCase();
   return (
     (item.addon ? "addon:" : "") +
     item.category.trim().toLowerCase() +
     ":" +
-    normalizedName
+    base
   );
 };
 export const hasVegPair = (
@@ -79,9 +87,45 @@ export const itemLabel = (
   item: Pick<Item, "name" | "veg" | "curry">,
   paired = false,
 ) => {
-  const name = item.name === "Nool Poratta" ? "Nool Parotta" : item.name;
-  return item.curry || paired ? name + " · " + choiceLabel(item) : name;
+  const raw = item.name === "Nool Poratta" ? "Nool Parotta" : item.name;
+  const base = baseDishName(raw) || raw;
+  const display = base.toLowerCase() === raw.trim().toLowerCase() ? raw : base;
+  return item.curry || paired
+    ? display + " · " + choiceLabel(item)
+    : raw;
 };
+export function groupDishes(items: Item[]) {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = productKey(item);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.values()].map((group) => {
+    // Always order Veg before Non-Veg regardless of database order.
+    const sorted = [...group].sort(
+      (a, b) => Number(b.veg) - Number(a.veg) || a.position - b.position,
+    );
+    const name =
+      sorted.length > 1
+        ? baseDishName(sorted[0].name) || sorted[0].name
+        : sorted[0].name;
+    const head: Item = {
+      ...sorted[0],
+      name,
+      image: sorted.find((i) => i.image)?.image || sorted[0].image,
+      description:
+        sorted.find((i) => i.description)?.description || sorted[0].description,
+      badge: sorted.find((i) => i.badge)?.badge || sorted[0].badge,
+    };
+    return {
+      item: head,
+      all: sorted,
+      paired: sorted.length > 1 || sorted.some((i) => i.curry),
+    };
+  });
+}
 export type Config = {
   logo: string;
   location: string;

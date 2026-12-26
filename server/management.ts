@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { shareSummary, entryLabels } from "../src/partnerLedger.js";
-import { menuCategory, itemLabel, productKey } from "../src/model.js";
+import { baseDishName, menuCategory, itemLabel, productKey } from "../src/model.js";
 import type {
   Catalog,
   Entry,
@@ -21,11 +21,7 @@ import {
 } from "./orders.js";
 import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
-import { defaultItemDescription, defaultMeals } from "./menu.js";
-
-const defaultProductIds = new Map(
-  defaultMeals(0).map((m) => [m.id, m.productId]),
-);
+import { defaultItemDescription, resolveProductId } from "./menu.js";
 import { gatewayEnabled } from "./paymentConfig.js";
 import { ownerId } from "./owner.js";
 
@@ -50,7 +46,7 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
     .filter((i) => menuCategory(i.category) && (staff || i.enabled))
     .map((i) => ({
       ...i,
-      productId: i.productId || defaultProductIds.get(i.id),
+      productId: resolveProductId(i),
       name: i.name === "Nool Poratta" ? "Nool Parotta" : i.name,
       description: defaultItemDescription(i),
     }))
@@ -150,8 +146,8 @@ export async function manage(
             (other) =>
               other.id !== id &&
               other.category === item.category &&
-              other.name.trim().toLowerCase() ===
-                item.name.trim().toLowerCase() &&
+              baseDishName(other.name).toLowerCase() ===
+                baseDishName(item.name).toLowerCase() &&
               other.productId,
           )?.productId
         : undefined;
@@ -159,11 +155,7 @@ export async function manage(
         prior?.productId ||
         item.productId ||
         matchingProductId ||
-        (!item.addon
-          ? (item.category.trim().toLowerCase() + "-" + item.name.trim().toLowerCase())
-              .replace(/[^a-z0-9]+/g, "-")
-              .replace(/^-|-$/g, "") || id
-          : undefined);
+        resolveProductId({ ...item, id });
       if (!item.addon) {
         const key = productKey({ ...item, productId });
         const duplicate = existingMenu.find(
