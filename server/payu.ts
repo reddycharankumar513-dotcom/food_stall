@@ -30,15 +30,29 @@ export type PayuCreateLinkInput = {
   invoiceNumber: string;
   expiryDate: string;
   currency: "INR";
+  tax?: number;
+  shippingCharge?: number;
+  discount?: number;
+  adjustment?: number;
   maxPaymentsAllowed: number;
   isAmountFilledByCustomer: boolean;
   isPartialPaymentAllowed: boolean;
+  viaEmail?: boolean;
+  viaSms?: boolean;
+  viaWhatsapp?: boolean;
   successURL?: string;
   failureURL?: string;
   customer: {
     name: string;
     phone?: string;
   };
+};
+
+const normalizePaymentUrl = (url: string) => {
+  const clean = url.trim();
+  return /^https?:\/\//i.test(clean)
+    ? clean
+    : "https://" + clean.replace(/^\/+/, "");
 };
 
 const paidStatuses = new Set(["paid", "completed", "captured", "success"]);
@@ -237,6 +251,19 @@ export const payuTransport = {
     }
     return null;
   },
+
+  async checkLinkPage(url: string): Promise<boolean> {
+    try {
+      const res = await fetch(url, {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(8000),
+      });
+      return res.status !== 404 && res.status !== 410;
+    } catch {
+      return true;
+    }
+  },
 };
 
 function istExpiry(now = Date.now()) {
@@ -353,7 +380,37 @@ export async function gateway(
 
   if (action === "gateway" || action === "counterGateway") {
     let gatewayId = order.gateway;
-    let paymentUrl = order.gatewayUrl;
+    let paymentUrl = order.gatewayUrl
+      ? normalizePaymentUrl(order.gatewayUrl)
+      : undefined;
+    if (gatewayId && paymentUrl) {
+      const existing = await payuTransport.getLink(gatewayId).catch(() => null);
+      if (existing && matches(order, existing)) {
+        const reference = linkReference(existing);
+        await updateOrder(
+          db,
+          { id, op: "approve" },
+          Date.now(),
+          { id: "gateway", email: "PayU", active: true, role: "cashier" },
+          { gateway: gatewayId, reference },
+        );
+        const done = await db.get<Order>("orders/" + id);
+        return {
+          confirmed: true,
+          orderId: done?.orderId,
+          reference,
+        };
+      }
+      const inactive =
+        existing?.active === false ||
+        ["expired", "cancelled"].includes(
+          String(existing?.status ?? "").toLowerCase(),
+        );
+      if (inactive || !(await payuTransport.checkLinkPage(paymentUrl))) {
+        gatewayId = undefined;
+        paymentUrl = undefined;
+      }
+    }
     if (!gatewayId || !paymentUrl) {
       const base =
         origin || process.env.APP_ORIGIN?.trim().replace(/\/+$/, "") || "";
@@ -365,7 +422,15 @@ export async function gateway(
       };
       const phone = formatPhone(order.mobile);
       // PayU Payment Links rejects hyphens/symbols in invoiceNumber.
-      const invoiceNumber = order.id.replace(/[^a-zA-Z0-9]/g, "");
+      const baseInvoice = order.id.replace(/[^a-zA-Z0-9]/g, "");
+      const invoiceNumber = order.gateway
+        ? baseInvoice +
+          "R" +
+          Math.floor(Date.now() / 1000)
+            .toString(36)
+            .toUpperCase()
+            .slice(-4)
+        : baseInvoice;
       let created: PayuLinkResult;
       try {
         created = await payuTransport.createLink({
@@ -375,9 +440,16 @@ export async function gateway(
           invoiceNumber,
           expiryDate: istExpiry(),
           currency: "INR",
+          tax: 0,
+          shippingCharge: 0,
+          discount: 0,
+          adjustment: 0,
           maxPaymentsAllowed: 1,
           isAmountFilledByCustomer: false,
           isPartialPaymentAllowed: false,
+          viaEmail: false,
+          viaSms: false,
+          viaWhatsapp: false,
           ...(base && {
             successURL: returnParams("success"),
             failureURL: returnParams("failure"),
@@ -390,27 +462,44 @@ export async function gateway(
       } catch (err) {
         handlePayuError(err);
       }
+      const normalizedUrl = normalizePaymentUrl(created.paymentLink);
+      const reachable = await payuTransport.checkLinkPage(normalizedUrl);
+      if (!reachable) {
+        console.error(
+          "LIVE PAROTTA PayU link 404",
+          created.invoiceNumber,
+          new URL(normalizedUrl).host,
+        );
+        throw new Problem(
+          "PayU returned an inactive payment link (404). Check PAYU_ENV and Payment Links activation in your PayU dashboard, or pay Cash at stall.",
+          502,
+        );
+      }
       const savedLink = await db.tx(async (t) => {
         const current = await t.get<Order>("orders/" + id);
         if (!current) return null;
-        if (current.gateway && current.gatewayUrl) {
+        if (
+          current.gateway &&
+          current.gatewayUrl &&
+          !order.gateway
+        ) {
           return {
             gateway: current.gateway,
-            gatewayUrl: current.gatewayUrl,
+            gatewayUrl: normalizePaymentUrl(current.gatewayUrl),
           };
         }
         t.put("orders/" + id, {
           ...current,
           gateway: created.invoiceNumber,
-          gatewayUrl: created.paymentLink,
+          gatewayUrl: normalizedUrl,
         });
         return {
           gateway: created.invoiceNumber,
-          gatewayUrl: created.paymentLink,
+          gatewayUrl: normalizedUrl,
         };
       });
       gatewayId = savedLink?.gateway ?? created.invoiceNumber;
-      paymentUrl = savedLink?.gatewayUrl ?? created.paymentLink;
+      paymentUrl = savedLink?.gatewayUrl ?? normalizedUrl;
     }
     return {
       invoice_number: gatewayId,

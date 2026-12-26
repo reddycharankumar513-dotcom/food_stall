@@ -35,6 +35,7 @@ const server = await preview({
 const initialFetch = globalThis.fetch;
 const origCreateLink = payuTransport.createLink;
 const origGetLink = payuTransport.getLink;
+const origCheckLinkPage = payuTransport.checkLinkPage;
 let browser;
 const errors = [];
 async function setup(path, width = 1300, beforeGoto) {
@@ -106,6 +107,7 @@ try {
       status: "active",
     };
   };
+  payuTransport.checkLinkPage = async () => true;
   payuTransport.getLink = async (invoiceNumber) => {
     const info = mockLinks.get(invoiceNumber);
     return {
@@ -367,8 +369,9 @@ try {
   assert.equal(await store.locator(".receipt h3").count(), 0);
   assert.equal(await store.locator(".receipt .soft").count(), 0);
   assert.equal(await store.locator(".receipt .qr").count(), 0);
-  mockPaid = true;
   await click(store, "Pay ₹69 with PayU");
+  await store.locator("#payu-success").waitFor();
+  mockPaid = true;
   await store.locator("#payu-success").click();
   await store.getByText("Order ID", { exact: true }).waitFor();
   const id = await store.locator(".receipt h3").innerText();
@@ -553,6 +556,7 @@ try {
 } finally {
   payuTransport.createLink = origCreateLink;
   payuTransport.getLink = origGetLink;
+  payuTransport.checkLinkPage = origCheckLinkPage;
   globalThis.fetch = initialFetch;
   delete process.env.PAYU_CLIENT_SECRET;
   delete process.env.PAYU_CLIENT_ID;

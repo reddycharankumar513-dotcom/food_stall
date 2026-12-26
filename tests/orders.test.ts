@@ -595,6 +595,7 @@ test("staff can reconcile an online PayU payment idempotently, and matches rejec
       status: "active",
     };
   });
+  t.mock.method(payuTransport, "checkLinkPage", async () => true);
   t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => {
     assert.equal(invoiceNumber, generatedInvoice);
     return {
@@ -674,6 +675,7 @@ test("online payment verification issues one ID only after verified capture", as
       status: "active",
     };
   });
+  t.mock.method(payuTransport, "checkLinkPage", async () => true);
   t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => {
     fetchCalls++;
     assert.equal(invoiceNumber, mockInvoice);
@@ -737,5 +739,17 @@ test("PayU strips accidental quotes in credentials and surfaces actionable API e
     gateway(db, "gateway", { id: o.id, key: hold.id }),
     /PayU error: Account is not activated yet/,
   );
-  assert.equal(log.mock.callCount() >= 2, true);
+  let linkAvailable = false;
+  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => ({
+    invoiceNumber: args.invoiceNumber,
+    paymentLink: "https://payu.in/missing_link",
+    totalAmount: args.subAmount,
+    status: "active",
+  }));
+  t.mock.method(payuTransport, "checkLinkPage", async () => linkAvailable);
+  await assert.rejects(
+    gateway(db, "gateway", { id: o.id, key: hold.id }),
+    /PayU returned an inactive payment link \(404\)/,
+  );
+  assert.equal(log.mock.callCount() >= 3, true);
 });

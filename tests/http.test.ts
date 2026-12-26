@@ -118,6 +118,7 @@ test("/api/create-order, /api/verify-payment, and /api/payu-return enforce PayU 
       status: "active",
     };
   });
+  t.mock.method(payuTransport, "checkLinkPage", async () => true);
   t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => ({
     invoiceNumber,
     paymentLink: `https://pmny.in/${invoiceNumber}`,

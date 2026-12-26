@@ -621,9 +621,10 @@ export function Track({
         await payPayU(current);
       } finally {
         setPaying(false);
+        await refresh();
       }
     });
-  }, [current, data]);
+  }, [current, data, refresh]);
   useEffect(() => {
     if (
       !current?.autoVerify ||
@@ -675,6 +676,7 @@ export function Track({
                           await payPayU(current);
                         } finally {
                           setPaying(false);
+                          await refresh();
                         }
                       })
                     }
