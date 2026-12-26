@@ -564,23 +564,90 @@ export default function Settings({ page, data, refresh }: PanelProps) {
         </div>
       )}
       {page === "Staff" && (
-        <div className="panel">
-          {data.staff
-            .filter((u) => match(u.email + u.role))
-            .map((u) => (
-              <div className="record" key={u.id}>
-                <b className="grow">{u.email}</b>
-                <span>
-                  {u.role} · {u.active ? "Enabled" : "Disabled"}
-                </span>
-                {u.id !== data.me.id && (
-                  <button className="secondary" onClick={() => assign(u)}>
-                    Manage
-                  </button>
-                )}
+        <>
+          <div className="panel">
+            {data.staff
+              .filter((u) => match(u.email + u.role))
+              .map((u) => (
+                <div className="record" key={u.id}>
+                  <b className="grow">{u.email}</b>
+                  <span>
+                    {u.role} · {u.active ? "Enabled" : "Disabled"}
+                  </span>
+                  {u.id !== data.me.id && (
+                    <button className="secondary" onClick={() => assign(u)}>
+                      Manage
+                    </button>
+                  )}
+                </div>
+              ))}
+          </div>
+          {data.ownerLogin && (
+            <form
+              key={revision}
+              className="panel stack"
+              onSubmit={(e) => {
+                const form = e.currentTarget;
+                const f = values(e);
+                notice("");
+                void run(async () => {
+                  if (f.newPassword !== f.confirmPassword)
+                    throw Error("New passwords do not match.");
+                  if (f.newPassword === f.currentPassword)
+                    throw Error("Choose a different new password.");
+                  await api("ownerChangePassword", {
+                    currentPassword: f.currentPassword,
+                    newPassword: f.newPassword,
+                  });
+                  form.reset();
+                  await refresh();
+                  reset((r) => r + 1);
+                  notice("Password updated");
+                });
+              }}
+            >
+              <h3>Admin password</h3>
+              <small>
+                Use at least 15 characters. Changing the password signs out
+                other sessions.
+              </small>
+              <div className="pair">
+                <Field label="Current password">
+                  <input
+                    name="currentPassword"
+                    type="password"
+                    required
+                    maxLength={256}
+                    autoComplete="current-password"
+                  />
+                </Field>
+                <Field label="New password">
+                  <input
+                    name="newPassword"
+                    type="password"
+                    required
+                    minLength={15}
+                    maxLength={256}
+                    autoComplete="new-password"
+                  />
+                </Field>
+                <Field label="Confirm new password">
+                  <input
+                    name="confirmPassword"
+                    type="password"
+                    required
+                    minLength={15}
+                    maxLength={256}
+                    autoComplete="new-password"
+                  />
+                </Field>
               </div>
-            ))}
-        </div>
+              <button disabled={busy} className="primary self-start">
+                Update password
+              </button>
+            </form>
+          )}
+        </>
       )}
       {staff && (
         <Modal title="Staff access" close={close}>

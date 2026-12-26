@@ -157,6 +157,7 @@ export type Entry = {
 };
 export type Board = Catalog & {
   razorpayConfigured: boolean;
+  ownerLogin?: boolean;
   me: Staff;
   staff: Staff[];
   orders: Order[];

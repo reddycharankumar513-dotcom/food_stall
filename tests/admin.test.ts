@@ -108,6 +108,102 @@ test("first admin must have the one-time code, then a valid session, and sign-ou
   assert.equal((await post("ownerLogin", { email, password })).status, 429);
 });
 
+test("owner can change password, rotating session and revoking prior sessions", async (t) => {
+  const db = { ...memory(), ownerLogin: true, demo: false };
+  await seedDemo(db);
+  const code = randomUUID();
+  const email = "owner@example.test";
+  const password = "initial-password-123";
+  const nextPassword = "updated-password-456";
+  process.env.LP_ADMIN_SETUP = JSON.stringify({
+    email,
+    digest: createHash("sha256").update(code).digest("hex"),
+    expires: Date.now() + 60000,
+  });
+  t.after(() => {
+    delete process.env.LP_ADMIN_SETUP;
+  });
+  const server = createServer(api(db));
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const addr = server.address();
+  assert(addr && typeof addr !== "string");
+  const post = (action: string, fields: object = {}, cookie = "") =>
+    fetch("http://127.0.0.1:" + addr.port + "/api/stall", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ action, ...fields }),
+    });
+
+  const activated = await post("ownerActivate", { email, password, code });
+  assert.equal(activated.status, 200);
+  const oldCookie = activated.headers.get("set-cookie")!.split(";")[0];
+
+  assert.equal(
+    (
+      await post(
+        "ownerChangePassword",
+        { currentPassword: "wrong-password-123", newPassword: nextPassword },
+        oldCookie,
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await post(
+        "ownerChangePassword",
+        { currentPassword: password, newPassword: "short" },
+        oldCookie,
+      )
+    ).status,
+    400,
+  );
+  const changed = await post(
+    "ownerChangePassword",
+    { currentPassword: password, newPassword: nextPassword },
+    oldCookie,
+  );
+  assert.equal(changed.status, 200);
+  const newCookie = changed.headers.get("set-cookie")!.split(";")[0];
+  assert.notEqual(newCookie, oldCookie);
+
+  assert.equal((await post("board", {}, oldCookie)).status, 401);
+  const boardRes = await post("board", {}, newCookie);
+  assert.equal(boardRes.status, 200);
+  const boardJson = await boardRes.json();
+  assert.equal(boardJson.ownerLogin, true);
+  assert(!JSON.stringify(boardJson).includes(nextPassword));
+
+  assert.equal((await post("ownerLogin", { email, password })).status, 401);
+  assert.equal(
+    (await post("ownerLogin", { email, password: nextPassword })).status,
+    200,
+  );
+});
+
+test("ownerChangePassword rejects unauthenticated callers", async (t) => {
+  const db = { ...memory(), ownerLogin: true, demo: false };
+  await seedDemo(db);
+  const server = createServer(api(db));
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const addr = server.address();
+  assert(addr && typeof addr !== "string");
+  const response = await fetch("http://127.0.0.1:" + addr.port + "/api/stall", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "ownerChangePassword",
+      currentPassword: "initial-password-123",
+      newPassword: "updated-password-456",
+    }),
+  });
+  assert.equal(response.status, 401);
+});
+
 test("investments weight profit and shared costs, with atomic reimbursement and payout limits", async () => {
   const db = memory();
   await seedDemo(db);

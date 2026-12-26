@@ -5,15 +5,20 @@ import { audit, check } from "./orders.js";
 import type { Db } from "./store.js";
 import type { Staff } from "../src/model.js";
 
-const ownerId = "stall-owner";
+export const ownerId = "stall-owner";
 const path = "admin_login/owner";
 const lifetime = 12 * 60 * 60;
 const cookieName = "__Host-lp-staff";
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
+const secret = z.string().min(15, "Use at least 15 characters.").max(256);
 const login = z.object({ email, password: z.string().min(1).max(256) });
 const activation = login.extend({
   code: z.string().trim().min(1).max(128),
-  password: z.string().min(15, "Use at least 15 characters.").max(256),
+  password: secret,
+});
+const passwordChange = z.object({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: secret,
 });
 const invite = z.object({
   email,
@@ -151,6 +156,36 @@ export async function ownerRequest(
       t.put("users/" + ownerId, staff);
       t.put(path, { email: b.email, salt, hash, sessions: [session] });
       audit(t, b.email, "Admin activated", "First sign-in", Date.now());
+    });
+  } else if (action === "ownerChangePassword") {
+    const uid = await ownerSession(db, req);
+    check(uid === ownerId, "Please sign in.", 401);
+    const b = passwordChange.parse(input);
+    check(
+      b.newPassword !== b.currentPassword,
+      "Choose a different new password.",
+      400,
+    );
+    const owner = await db.get<Account>(path);
+    check(owner, "Admin setup is required.", 401);
+    const currentHash = await derive(b.currentPassword, owner.salt);
+    check(
+      matches(currentHash, owner.hash),
+      "Current password is incorrect.",
+      401,
+    );
+    const salt = randomBytes(16).toString("hex");
+    const hash = await derive(b.newPassword, salt);
+    await db.tx(async (t) => {
+      const current = await t.get<Account>(path);
+      const staff = await t.get<Staff>("users/" + ownerId);
+      check(
+        current?.hash === owner.hash && staff?.active && staff.role === "admin",
+        "No active admin access.",
+        403,
+      );
+      t.put(path, { ...current, salt, hash, sessions: [session] });
+      audit(t, current.email, "Admin password changed", "Password updated", Date.now());
     });
   } else {
     check(action === "ownerLogin", "Unknown operation.", 400);

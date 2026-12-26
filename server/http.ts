@@ -87,11 +87,19 @@ async function handle(
   const now = Date.now();
   const { action } = v.action.parse(input);
   if (
-    ["staffSession", "ownerLogin", "ownerActivate", "ownerLogout"].includes(
-      action,
-    )
+    [
+      "staffSession",
+      "ownerLogin",
+      "ownerActivate",
+      "ownerChangePassword",
+      "ownerLogout",
+    ].includes(action)
   ) {
-    if (action === "ownerLogin" || action === "ownerActivate")
+    if (
+      action === "ownerLogin" ||
+      action === "ownerActivate" ||
+      action === "ownerChangePassword"
+    )
       await throttle(db, req, "owner", now);
     return ownerRequest(db, req, res, action, input);
   }

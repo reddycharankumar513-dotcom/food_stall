@@ -23,6 +23,7 @@ import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
 import { defaultItemDescription } from "./menu.js";
 import { gatewayEnabled } from "./paymentConfig.js";
+import { ownerId } from "./owner.js";
 
 // Keep catalog snapshots small. Payment screenshots never use this public path.
 function photo(t: Tx, value: string) {
@@ -109,6 +110,7 @@ export async function board(db: Db, me: Staff, kitchen = false) {
   return {
     ...data,
     razorpayConfigured: gatewayEnabled(db),
+    ownerLogin: !!db.ownerLogin && !db.demo && me.id === ownerId,
     me,
     orders,
     expenses,
