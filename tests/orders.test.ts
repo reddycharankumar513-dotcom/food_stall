@@ -306,15 +306,26 @@ test("legacy menus without productId (including variant-suffixed UUID records) a
   const kajuGroup = groups.find((g) => g.item.name === "Masala Rosted Kaju")!;
   assert.equal(kajuGroup.all.length, 1);
 
-  // Migration backfills productId without modifying prices, stocks, names, or images.
-  const migrated = await migrateProductIds(db);
-  assert.equal(migrated, 6);
-  assert.equal(await migrateProductIds(db), 0);
+  // syncMenu from version 4 automatically backfills legacy UUID records cleanly to version 5.
+  await db.tx(async (t) => t.put("settings/menu_version", { version: 4 }));
+  await db.tx(syncMenu);
+  assert.equal((await db.get<{ version: number }>("settings/menu_version"))?.version, 5);
+  assert.deepEqual(await migrateProductIds(db), { updated: 0, conflicts: [] });
   const storedFormalNonVeg = await db.get<Item>("menu_items/deeba733-e175-48c0-8f5a-7858e317b3bd");
   assert.equal(storedFormalNonVeg?.productId, "formal");
   assert.equal(storedFormalNonVeg?.price, 8900);
   assert.equal(storedFormalNonVeg?.stock, 25);
   assert.equal(storedFormalNonVeg?.name, "Formal Parotta - Non Veg Curry");
+
+  // Ambiguous duplicate same-veg record is detected and excluded from silent merging.
+  await db.tx(async (t) => {
+    t.put("menu_items/dup-1", { ...storedFormalNonVeg!, id: "dup-1", productId: undefined, name: "Mystery Dish", veg: true });
+    t.put("menu_items/dup-2", { ...storedFormalNonVeg!, id: "dup-2", productId: undefined, name: "Mystery Dish - Veg", veg: true });
+  });
+  const dupCheck = await migrateProductIds(db);
+  assert.equal(dupCheck.conflicts.length, 1);
+  assert.deepEqual(dupCheck.conflicts[0].ids, ["dup-1", "dup-2"]);
+  assert.equal((await db.get<Item>("menu_items/dup-1"))?.productId, undefined);
 });
 test("previous demo menu is hidden once, preserving the extra and receipts", async () => {
   const db = memory();

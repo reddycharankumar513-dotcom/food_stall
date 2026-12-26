@@ -180,6 +180,42 @@ export async function installMenu(t: Tx, demo: boolean) {
   t.put("settings/menu_version", { version: 5 });
 }
 
+export async function backfillProductIdsTx(t: Tx) {
+  const existing = await t.list<Item>("menu_items");
+  const seen = new Map<string, string>();
+  const conflicts: { productId: string; veg: boolean; ids: string[] }[] = [];
+  const resolved = new Map<string, string>();
+  for (const item of existing) {
+    if (item.addon) continue;
+    const pid = resolveProductId(item);
+    if (!pid) continue;
+    resolved.set(item.id, pid);
+    const slot = pid + ":" + (item.veg ? "veg" : "nonveg");
+    const first = seen.get(slot);
+    if (first && first !== item.id) {
+      const existingConflict = conflicts.find(
+        (c) => c.productId === pid && c.veg === item.veg,
+      );
+      if (existingConflict) existingConflict.ids.push(item.id);
+      else conflicts.push({ productId: pid, veg: item.veg, ids: [first, item.id] });
+    } else {
+      seen.set(slot, item.id);
+    }
+  }
+  const conflictIds = new Set(conflicts.flatMap((c) => c.ids));
+  let updated = 0;
+  for (const item of existing) {
+    if (item.addon || item.productId?.trim() || conflictIds.has(item.id))
+      continue;
+    const pid = resolved.get(item.id);
+    if (pid) {
+      setItem(t, { ...item, productId: pid });
+      updated++;
+    }
+  }
+  return { updated, conflicts };
+}
+
 export async function syncMenu(t: Tx) {
   const version =
     (await t.get<{ version: number }>("settings/menu_version"))?.version ?? 0;
@@ -202,28 +238,12 @@ export async function syncMenu(t: Tx) {
         t.put("settings/store", next);
     }
   }
-  for (const item of defaultMeals(0)) {
-    const existing = await t.get<Item>("menu_items/" + item.id);
-    if (existing && !existing.productId) {
-      setItem(t, { ...existing, productId: item.productId });
-    }
-  }
+  await backfillProductIdsTx(t);
   t.put("settings/menu_version", { version: 5 });
 }
 
 export async function migrateProductIds(db: Db) {
-  const existing = await db.list<Item>("menu_items");
-  const missing = existing.filter((i) => !i.addon && !i.productId?.trim());
-  if (!missing.length) return 0;
-  await db.tx(async (t) => {
-    for (const item of missing) {
-      const current = await t.get<Item>("menu_items/" + item.id);
-      if (current && !current.productId?.trim()) {
-        setItem(t, { ...current, productId: resolveProductId(current) });
-      }
-    }
-  });
-  return missing.length;
+  return db.tx(backfillProductIdsTx);
 }
 
 export async function initializeStall(t: Tx) {
