@@ -295,7 +295,7 @@ try {
   for (const phone of ["8500282097", "6300192136", "9515319643"])
     await store.getByRole("dialog", { name: "Stall Info" }).getByRole("link", { name: phone }).waitFor();
   await click(store, "Close");
-  await store.locator(".hero-tag").getByText("Kerala Specials").waitFor();
+  await store.locator(".top-banner .hero-tag").getByText("Kerala Specials").waitFor();
   await store.locator("footer").getByText(/Kerala Specials · Oru Parotta · Stall No\. 16/).waitFor();
   for (const phone of ["8500282097", "6300192136", "9515319643"])
     await store.locator("footer").getByRole("link", { name: phone }).waitFor();
@@ -307,7 +307,10 @@ try {
     await store.locator("#menu").innerText(),
     /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|\d+ available/i,
   );
-  await store.locator(".hero-tag").getByText("Explore different types of Parotta").waitFor();
+  await store.locator(".top-banner .hero-tag").getByText("Explore different types of Parotta").waitFor();
+  const bannerBox = await store.locator(".top-banner").boundingBox();
+  const topbarBox = await store.locator(".topbar").boundingBox();
+  assert(bannerBox && topbarBox && bannerBox.y + bannerBox.height <= topbarBox.y + 1);
   assert.deepEqual(await store.locator(".card h3").allTextContents(), [
     "Bun Parotta",
     "Killi Parotta",
@@ -319,15 +322,15 @@ try {
   ]);
   assert.deepEqual(
     await store.locator(".curry-choice .price").allTextContents(),
-    ["₹69", "₹79", "₹199", "₹199", "₹149", "₹149", "₹129", "₹129"],
+    ["₹69", "₹79", "₹199", "₹199", "₹149", "₹149", "₹129", "₹129", "₹89", "₹89"],
   );
   assert.deepEqual(
     await store.locator(".card-body > .row .price").allTextContents(),
-    ["₹89", "₹89", "₹99"],
+    ["₹89", "₹99"],
   );
   const vegSwitch = store.getByRole("switch", { name: "Veg only" });
   await vegSwitch.click();
-  assert.equal(await store.locator(".curry-choice").count(), 4);
+  assert.equal(await store.locator(".curry-choice").count(), 5);
   assert.equal(
     await store.getByText("Non-Veg Curry", { exact: true }).count(),
     0,
@@ -335,10 +338,10 @@ try {
   await vegSwitch.click();
   const search = store.getByRole("searchbox");
   await search.fill("non veg");
-  assert.equal(await store.locator(".curry-choice").count(), 4);
+  assert.equal(await store.locator(".curry-choice").count(), 5);
   assert.equal(await store.getByText("Veg Curry", { exact: true }).count(), 0);
   await search.fill("veg curry");
-  assert.equal(await store.locator(".curry-choice").count(), 4);
+  assert.equal(await store.locator(".curry-choice").count(), 5);
   assert.equal(
     await store.getByText("Non-Veg Curry", { exact: true }).count(),
     0,
@@ -444,6 +447,7 @@ try {
   await click(admin, "Add Bun Parotta · Non-Veg Curry");
   await click(admin, "Review order · ₹79");
   await click(admin, "Checkout");
+  await admin.locator("dialog .choices button").first().waitFor();
   assert.deepEqual(
     await admin.locator("dialog .choices button").allTextContents(),
     ["Cash at stall", "UPI QR"],

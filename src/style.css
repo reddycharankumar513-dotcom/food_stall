@@ -91,6 +91,17 @@ small {
   width: min(1240px, 90%);
   margin-inline: auto;
 }
+.top-banner {
+  background: #fff1d7;
+  border-bottom: 1px solid #f2d7ab;
+  padding: 8px 0;
+}
+.top-banner .hero-tag {
+  justify-content: center;
+  text-align: center;
+  font-size: clamp(11px, 1.1vw, 13px);
+  letter-spacing: 1.5px;
+}
 .topbar {
   background: var(--cream);
   border-bottom: 1px solid var(--line);
@@ -697,6 +708,7 @@ footer {
   margin: 54px auto 88px;
   border-top: 1px solid var(--line);
   font-size: 14px;
+  font-weight: 800;
   flex-wrap: wrap;
 }
 .footer-info,
@@ -713,7 +725,8 @@ footer {
 }
 .footer-contacts {
   gap: 6px 12px;
-  color: var(--muted);
+  color: var(--ink);
+  font-weight: 800;
 }
 .footer-contacts svg {
   color: var(--orange);
@@ -721,9 +734,19 @@ footer {
 }
 .footer-links {
   gap: 18px;
+  font-weight: 800;
+}
+footer a,
+footer button {
+  font-weight: 800;
 }
 .info-contacts {
   flex-wrap: wrap;
+}
+.info-contacts strong {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 .footer-contacts a:hover,
 .info-contacts a:hover {

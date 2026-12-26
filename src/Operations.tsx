@@ -402,13 +402,27 @@ export default function Operations({ data, page, refresh }: PanelProps) {
               <span className="status">{o.stage}</span>
             </div>
             <p>
-              {kitchen
-                ? Math.max(0, Math.floor((now - o.created) / 60000)) +
-                  " min elapsed"
-                : [when(o.created), o.name, o.mobile]
-                    .filter(Boolean)
-                    .join(" · ")}
-              {o.walkIn && !kitchen && o.name !== "Walk-in" && " · Walk-in"}
+              {kitchen ? (
+                Math.max(0, Math.floor((now - o.created) / 60000)) +
+                " min elapsed"
+              ) : (
+                <>
+                  {when(o.created)}
+                  {o.name && (
+                    <>
+                      {" · "}
+                      <strong>{o.name}</strong>
+                    </>
+                  )}
+                  {o.mobile && (
+                    <>
+                      {" · "}
+                      <strong>{o.mobile}</strong>
+                    </>
+                  )}
+                  {o.walkIn && o.name !== "Walk-in" && " · Walk-in"}
+                </>
+              )}
             </p>
             <b>Pickup · {o.pickup || "As soon as ready"}</b>
             <div>
@@ -425,9 +439,17 @@ export default function Operations({ data, page, refresh }: PanelProps) {
                   <b>
                     {money(o.total)} · {methods[o.method]}
                   </b>
-                  <span>{o.payment}</span>
+                  <strong>
+                    {o.payment === "Paid" && o.paidAt
+                      ? `Paid · ${when(o.paidAt)} IST`
+                      : o.payment}
+                  </strong>
                 </div>
-                {o.reference && <p>Ref. {o.reference}</p>}
+                {o.reference && (
+                  <p>
+                    <strong>Ref. {o.reference}</strong>
+                  </p>
+                )}
                 <div className="flex items-center gap-4">
                   {o.proof && (
                     <button

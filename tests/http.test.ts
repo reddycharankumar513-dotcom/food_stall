@@ -71,10 +71,10 @@ test("Vercel without Firebase serves a closed menu and rejects all live actions"
   const data = await response.json();
   assert.equal(data.demo, false);
   assert.equal(data.config.open, false);
-  assert.equal(data.items.length, 11);
+  assert.equal(data.items.length, 12);
   assert.deepEqual(
     data.items.map((i: { price: number }) => i.price),
-    [6900, 7900, 19900, 19900, 14900, 14900, 12900, 12900, 8900, 8900, 9900],
+    [6900, 7900, 19900, 19900, 14900, 14900, 12900, 12900, 8900, 8900, 8900, 9900],
   );
   for (const action of [
     "reserve",

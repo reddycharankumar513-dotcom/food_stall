@@ -438,7 +438,9 @@ export function Receipt({
       <Brand logo={config.logo} />
       <StallName />
       <div className="receipt-number" aria-live="polite" aria-atomic="true">
-        <small>{issued ? "Order ID" : "Payment reference"}</small>
+        <small>
+          <strong>{issued ? "Order ID" : "Payment reference"}</strong>
+        </small>
         <div className="row">
           <h3>{number}</h3>
           <button className="link no-print" onClick={copy} type="button">
@@ -448,14 +450,22 @@ export function Receipt({
         {copyMessage && <small className="no-print">{copyMessage}</small>}
         {o.stage === "Pending payment" && (
           <p>
-            Keep this reference. Your order ID and pickup QR will appear here
-            after payment is confirmed.
+            <strong>
+              Keep this reference. Your order ID and pickup QR will appear here
+              after payment is confirmed.
+            </strong>
           </p>
         )}
         {paid && (
-          <small>Payment confirmed · {when(o.paidAt || o.created)} IST</small>
+          <small>
+            <strong>Payment confirmed · {when(o.paidAt || o.created)} IST</strong>
+          </small>
         )}
-        {!paid && <small>{when(o.created)} IST</small>}
+        {!paid && (
+          <small>
+            <strong>{when(o.created)} IST</strong>
+          </small>
+        )}
       </div>
       <div className="soft stack">
         <b>{o.stage}</b>
@@ -470,31 +480,37 @@ export function Receipt({
           </div>
         )}
         <div className="row">
-          <span>{methods[o.method]}</span>
+          <b>{methods[o.method]}</b>
           <b>{o.payment}</b>
         </div>
         {collect && !paid && (
           <small>
-            {o.method === "cash"
-              ? "Pay at the counter by " + when(o.expiresAt) + " IST."
-              : o.method === "upi"
-                ? "We’ll confirm your order once staff verify your transfer."
-                : "Payment is pending."}
+            <strong>
+              {o.method === "cash"
+                ? "Pay at the counter by " + when(o.expiresAt) + " IST."
+                : o.method === "upi"
+                  ? "We’ll confirm your order once staff verify your transfer."
+                  : "Payment is pending."}
+            </strong>
           </small>
         )}
       </div>
       <Lines lines={o.lines} total={o.total} />
       <div>
-        {o.name}
-        {o.mobile && " · " + o.mobile}
+        <strong>{o.name}</strong>
+        {o.mobile && <strong> · {o.mobile}</strong>}
         <p>
-          Kerala Specials · {config.location || "Stall No. 16"}
-          {o.pickup && " · " + o.pickup + " IST"}
+          <strong>
+            Kerala Specials · {config.location || "Stall No. 16"}
+            {o.pickup && " · " + o.pickup + " IST"}
+          </strong>
         </p>
         <small className="block">
-          Contact: {config.contact || "8500282097, 6300192136, 9515319643"}
+          <strong>
+            Contact: {config.contact || "8500282097, 6300192136, 9515319643"}
+          </strong>
         </small>
-        <p>{o.instructions}</p>
+        {o.instructions && <p>{o.instructions}</p>}
       </div>
       {collect && paid && o.collection && (
         <div className="qr">

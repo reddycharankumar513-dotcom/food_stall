@@ -58,8 +58,9 @@ const dishes: {
     id: "formal",
     name: "Formal Parotta",
     veg: 89,
+    nonVeg: 89,
     description:
-      "Classic soft and flaky Malabar parotta folded fresh off the tawa, served with creamy vegetable kurma.",
+      "Classic soft and flaky Malabar parotta folded fresh off the tawa, served with rich, comforting curry.",
   },
   {
     id: "kaju",
@@ -82,6 +83,7 @@ const legacyDescriptions = new Set([
   "Delicate, thread-like layers with crisp edges.",
   "Flaky parotta tossed with spiced cauliflower gobi masala.",
   "Classic layered parotta served with vegetable kurma.",
+  "Classic soft and flaky Malabar parotta folded fresh off the tawa, served with creamy vegetable kurma.",
   "One extra flaky parotta.",
 ]);
 

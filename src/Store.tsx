@@ -74,10 +74,6 @@ function Hero({
         animate={{ y: 0, opacity: 1 }}
         transition={{ duration: 0.45 }}
       >
-        <div className="hero-tag">
-          <Flame size={17} strokeWidth={2.4} fill="currentColor" />
-          Kerala Specials · Explore different types of Parotta
-        </div>
         <StallName hero />
         <button onClick={go} className="dark">
           {s.open ? "Order Now" : "View menu"} <ArrowDown size={18} />
@@ -251,12 +247,15 @@ export default function Store() {
   const close = () => open("");
   return (
     <>
+      <div className="top-banner">
+        <div className="wrap hero-tag">
+          <Flame size={16} strokeWidth={2.4} fill="currentColor" />
+          Kerala Specials · Explore different types of Parotta
+        </div>
+      </div>
       <header className="topbar">
         <div className="wrap flex items-center justify-between">
-          <div className="topbar-brand">
-            <Brand logo={s.logo} />
-            <span className="stall-pill">Kerala Specials</span>
-          </div>
+          <Brand logo={s.logo} />
           <nav>
             <button className="current" onClick={menu}>
               <UtensilsCrossed />
@@ -511,7 +510,7 @@ export default function Store() {
             </b>
             <p>
               <MapPin />
-              {s.location || "Stall No. 16"}
+              <strong>{s.location || "Stall No. 16"}</strong>
             </p>
             {s.hours && (
               <p>
@@ -521,7 +520,9 @@ export default function Store() {
             )}
             <p className="info-contacts">
               <Phone />
-              <ContactLinks contact={s.contact} />
+              <strong>
+                <ContactLinks contact={s.contact} />
+              </strong>
             </p>
             {s.announcement && <p>{s.announcement}</p>}
             <div className="qr">
