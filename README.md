@@ -21,6 +21,7 @@ A pickup ordering site for a single stall. Customers order as guests. The kitche
 | Nool Parotta | ₹129 | ₹129 |
 | Gopi Parotta | ₹89 | — |
 | Formal Parotta | ₹89 | — |
+| Masala Roasted Kaju (Sides) | ₹99 | — |
 
 Use **Food items** to edit each combination and its stock separately. Matching curry options share one menu card when the name, category, description, photo and badge match. Keep **Serve with curry** checked and select **Vegetarian** for the veg option only. Extra Parotta remains a ₹20 cart add-on.
 

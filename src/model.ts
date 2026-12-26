@@ -191,9 +191,9 @@ export const dateIST = (n: number) =>
   new Date(n + 19800000).toISOString().slice(0, 10);
 export const emptyConfig: Config = {
   logo: "",
-  location: "",
+  location: "Stall No. 16",
   hours: "",
-  contact: "",
+  contact: "8500282097, 6300192136, 9515319643",
   announcement: "",
   open: false,
   offlineOpen: false,

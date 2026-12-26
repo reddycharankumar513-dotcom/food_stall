@@ -108,6 +108,24 @@ small {
   white-space: nowrap;
   flex-shrink: 0;
 }
+.topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.stall-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: #fff1d7;
+  border: 1px solid #f2d7ab;
+  color: var(--deep);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
 .brand em {
   font-style: normal;
   color: var(--orange);
@@ -681,6 +699,37 @@ footer {
   font-size: 14px;
   flex-wrap: wrap;
 }
+.footer-info,
+.footer-meta,
+.footer-contacts,
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.footer-meta {
+  gap: 8px 16px;
+}
+.footer-contacts {
+  gap: 6px 12px;
+  color: var(--muted);
+}
+.footer-contacts svg {
+  color: var(--orange);
+  flex-shrink: 0;
+}
+.footer-links {
+  gap: 18px;
+}
+.info-contacts {
+  flex-wrap: wrap;
+}
+.footer-contacts a:hover,
+.info-contacts a:hover {
+  color: var(--deep);
+  text-decoration: underline;
+}
 .floating-cart {
   position: fixed;
   bottom: 22px;
@@ -871,6 +920,9 @@ legend {
   width: 18px;
 }
 @media (max-width: 1100px) {
+  .topbar-brand .stall-pill {
+    display: none;
+  }
   .wrap {
     width: 93%;
   }

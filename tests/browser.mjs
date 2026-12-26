@@ -290,14 +290,22 @@ try {
   );
   await click(store, "Stall Info");
   await checkStall(store.getByRole("dialog", { name: "Stall Info" }));
+  await store.getByRole("dialog", { name: "Stall Info" }).getByText("Kerala Specials").waitFor();
+  await store.getByRole("dialog", { name: "Stall Info" }).getByText("Stall No. 16").waitFor();
+  for (const phone of ["8500282097", "6300192136", "9515319643"])
+    await store.getByRole("dialog", { name: "Stall Info" }).getByRole("link", { name: phone }).waitFor();
   await click(store, "Close");
+  await store.locator(".hero-tag").getByText("Kerala Specials").waitFor();
+  await store.locator("footer").getByText(/Kerala Specials · Oru Parotta · Stall No\. 16/).waitFor();
+  for (const phone of ["8500282097", "6300192136", "9515319643"])
+    await store.locator("footer").getByRole("link", { name: phone }).waitFor();
   assert.equal(
     await store.getByRole("button", { name: /Gold Ticket|Lucky Dip/i }).count(),
     0,
   );
   assert.doesNotMatch(
     await store.locator("#menu").innerText(),
-    /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|Sides|\d+ available/i,
+    /Drinks|Filter Coffee|Fresh Lime Soda|Classic Parotta|Combos|\d+ available/i,
   );
   await store.locator(".hero-tag").getByText("Explore different types of Parotta").waitFor();
   assert.deepEqual(await store.locator(".card h3").allTextContents(), [
@@ -307,6 +315,7 @@ try {
     "Nool Parotta",
     "Gopi Parotta",
     "Formal Parotta",
+    "Masala Roasted Kaju",
   ]);
   assert.deepEqual(
     await store.locator(".curry-choice .price").allTextContents(),
@@ -314,7 +323,7 @@ try {
   );
   assert.deepEqual(
     await store.locator(".card-body > .row .price").allTextContents(),
-    ["₹89", "₹89"],
+    ["₹89", "₹89", "₹99"],
   );
   const vegSwitch = store.getByRole("switch", { name: "Veg only" });
   await vegSwitch.click();

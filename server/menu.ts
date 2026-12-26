@@ -12,6 +12,7 @@ const dishes: {
   name: string;
   veg: number;
   nonVeg?: number;
+  category?: string;
   description: string;
 }[] = [
   {
@@ -60,6 +61,14 @@ const dishes: {
     description:
       "Classic soft and flaky Malabar parotta folded fresh off the tawa, served with creamy vegetable kurma.",
   },
+  {
+    id: "kaju",
+    name: "Masala Roasted Kaju",
+    veg: 99,
+    category: "Sides",
+    description:
+      "Crispy golden-roasted whole cashews tossed in bold South Indian masala, crushed pepper, and fragrant curry leaves.",
+  },
 ];
 
 const extraDescription =
@@ -93,7 +102,8 @@ export function defaultMeals(stock: number) {
     for (const veg of choices) {
       items.push({
         ...base,
-        id: dish.id + (veg ? "-veg" : "-nonveg"),
+        category: dish.category ?? base.category,
+        id: dish.category ? dish.id : dish.id + (veg ? "-veg" : "-nonveg"),
         name: dish.name,
         description: dish.description,
         price: (veg ? dish.veg : dish.nonVeg!) * 100,
@@ -114,7 +124,7 @@ export function closedCatalog(): Catalog {
   return {
     config: { ...emptyConfig, open: false, cash: false, online: false },
     items: defaultMeals(0),
-    categories: [base.category],
+    categories: [base.category, "Sides"],
     demo: false,
   };
 }

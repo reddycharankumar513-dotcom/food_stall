@@ -45,8 +45,9 @@ export async function seedDemo(db: Db) {
       open: true,
       offlineOpen: true,
       online: true,
-      location: "Stall 07 · Food Court",
+      location: "Stall No. 16",
       hours: "5:00 PM – 11:00 PM",
+      contact: "8500282097, 6300192136, 9515319643",
       upi: true,
       upiId: "demo@invalid",
     });

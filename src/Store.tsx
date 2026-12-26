@@ -75,8 +75,8 @@ function Hero({
         transition={{ duration: 0.45 }}
       >
         <div className="hero-tag">
-          <Flame size={17} strokeWidth={2.4} fill="currentColor" /> Explore
-          different types of Parotta
+          <Flame size={17} strokeWidth={2.4} fill="currentColor" />
+          Kerala Specials · Explore different types of Parotta
         </div>
         <StallName hero />
         <button onClick={go} className="dark">
@@ -151,6 +151,26 @@ function groupDishes(items: Item[]) {
     else groups.set(key, [item]);
   }
   return [...groups.values()];
+}
+function ContactLinks({ contact }: { contact: string }) {
+  return (
+    <>
+      {(contact || "8500282097, 6300192136, 9515319643")
+        .split(",")
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((phone) => {
+          const digits = phone.replace(/[^+\d]/g, "");
+          return digits.length >= 7 ? (
+            <a key={phone} href={"tel:" + digits}>
+              {phone}
+            </a>
+          ) : (
+            <span key={phone}>{phone}</span>
+          );
+        })}
+    </>
+  );
 }
 export default function Store() {
   const { data, error, refresh } = useLive<Catalog>("store", () =>
@@ -233,7 +253,10 @@ export default function Store() {
     <>
       <header className="topbar">
         <div className="wrap flex items-center justify-between">
-          <Brand logo={s.logo} />
+          <div className="topbar-brand">
+            <Brand logo={s.logo} />
+            <span className="stall-pill">Kerala Specials</span>
+          </div>
           <nav>
             <button className="current" onClick={menu}>
               <UtensilsCrossed />
@@ -424,12 +447,26 @@ export default function Store() {
             </section>
       </main>
       <footer className="wrap">
-        <Brand logo={s.logo} />
-        <div className="flex gap-5">
+        <div className="footer-info">
+          <Brand logo={s.logo} />
+          <div className="footer-meta">
+            <strong>
+              Kerala Specials · Oru Parotta · {s.location || "Stall No. 16"}
+            </strong>
+            <div className="footer-contacts">
+              <Phone size={15} />
+              <ContactLinks contact={s.contact} />
+            </div>
+          </div>
+        </div>
+        <div className="footer-links">
+          <button type="button" className="link" onClick={() => open("stall")}>
+            Stall Info
+          </button>
           <a href="/admin">Staff sign in</a>
           <a href="/kitchen">Kitchen</a>
+          {data.demo && <small>Local demo</small>}
         </div>
-        {data.demo && <small>Local demo</small>}
       </footer>
       {count > 0 && (
         <button className="floating-cart dark" onClick={() => open("cart")}>
@@ -464,14 +501,17 @@ export default function Store() {
       {modal === "stall" && (
         <Modal title="Stall Info" close={close}>
           <div className="stack info">
-            <Brand logo={s.logo} />
+            <div className="row flex-wrap">
+              <Brand logo={s.logo} />
+              <span className="stall-pill">Kerala Specials</span>
+            </div>
             <StallName />
             <b className={s.open ? "green" : ""}>
               {s.open ? "Open for orders" : "Ordering paused"}
             </b>
             <p>
               <MapPin />
-              {s.location || "Pickup at LIVE PAROTTA"}
+              {s.location || "Stall No. 16"}
             </p>
             {s.hours && (
               <p>
@@ -479,12 +519,10 @@ export default function Store() {
                 {s.hours}
               </p>
             )}
-            {s.contact && (
-              <p>
-                <Phone />
-                {s.contact}
-              </p>
-            )}
+            <p className="info-contacts">
+              <Phone />
+              <ContactLinks contact={s.contact} />
+            </p>
             {s.announcement && <p>{s.announcement}</p>}
             <div className="qr">
               <QRCodeSVG value={location.origin} size={148} />

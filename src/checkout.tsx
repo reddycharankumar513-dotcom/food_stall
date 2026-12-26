@@ -488,8 +488,12 @@ export function Receipt({
         {o.name}
         {o.mobile && " · " + o.mobile}
         <p>
-          {config.location} {o.pickup && "· " + o.pickup + " IST"}
+          Kerala Specials · {config.location || "Stall No. 16"}
+          {o.pickup && " · " + o.pickup + " IST"}
         </p>
+        <small className="block">
+          Contact: {config.contact || "8500282097, 6300192136, 9515319643"}
+        </small>
         <p>{o.instructions}</p>
       </div>
       {collect && paid && o.collection && (

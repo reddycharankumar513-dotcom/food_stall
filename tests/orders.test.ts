@@ -60,7 +60,7 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
   await seedDemo(db);
   const data = await catalog(db);
   const dishes = data.items.filter((i) => !i.addon);
-  assert.deepEqual(data.categories, ["Parottas"]);
+  assert.deepEqual(data.categories, ["Parottas", "Sides"]);
   assert.deepEqual(
     dishes.map((i) => [i.name, i.veg, i.price]),
     [
@@ -74,9 +74,10 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
       ["Nool Parotta", false, 12900],
       ["Gopi Parotta", true, 8900],
       ["Formal Parotta", true, 8900],
+      ["Masala Roasted Kaju", true, 9900],
     ],
   );
-  assert.equal(new Set(dishes.map((i) => i.id)).size, 10);
+  assert.equal(new Set(dishes.map((i) => i.id)).size, 11);
   for (const item of data.items) {
     assert(item.description.trim().length >= 20, `Missing description for ${item.id}`);
   }
@@ -85,7 +86,7 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
     reserve(db, { ...basket(), items: [items[1]] }, now),
     /Prices changed/,
   );
-  const hold = await reserve(db, { ...basket(), items, total: 128000 }, now, cashier);
+  const hold = await reserve(db, { ...basket(), items, total: 137900 }, now, cashier);
   const order = await place(db, checkout(hold.id), now, cashier);
   await updateOrder(db, { id: order.id, op: "approve" }, now, admin);
   const kitchen = (await board(db, chef)).orders[0];
@@ -130,7 +131,7 @@ test("previous demo menu is hidden once, preserving the extra and receipts", asy
   });
   await seedDemo(db);
   const data = await catalog(db);
-  assert.equal(data.items.filter((i) => !i.addon).length, 10);
+  assert.equal(data.items.filter((i) => !i.addon).length, 11);
   assert.equal(data.items.find((i) => i.addon)?.price, 2500);
   assert.deepEqual(await db.get("receipts/sample"), { order: "LP-0001" });
   assert.equal(
