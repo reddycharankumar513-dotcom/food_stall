@@ -194,7 +194,7 @@ test("offline cash checkout retries are idempotent", async () => {
     place(db, checkout(b.key), now, cashier),
     place(db, checkout(b.key), now, cashier),
   ]);
-  assert.equal(a.id, "PAY-0001");
+  assert.equal(a.id, "PAY0001");
   assert.equal(a.orderId, undefined);
   assert.equal(a.collection, "");
   assert.equal(z.id, a.id);
@@ -228,10 +228,10 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
   const paid = await Promise.all(
     pending.reverse().map(({ order }) => approve(order.id)),
   );
-  assert.equal(paid[0].orderId, "LP-0001");
+  assert.equal(paid[0].orderId, "LP0001");
   assert.equal(new Set(paid.map((o) => o.orderId)).size, pending.length);
   for (const [i, o] of paid.entries()) {
-    assert.match(o.orderId!, /^LP-\d{4}$/);
+    assert.match(o.orderId!, /^LP\d{4}$/);
     assert.match(o.collection, /^\d{8}$/);
     assert.equal(await checkoutId(db, o.orderId!), o.id);
     assert.deepEqual(
@@ -254,8 +254,8 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
     now,
     cashier,
   );
-  assert.equal(last.id, "PAY-0013");
-  assert.equal((await approve(last.id)).orderId, "LP-0013");
+  assert.equal(last.id, "PAY0013");
+  assert.equal((await approve(last.id)).orderId, "LP0013");
   assert.equal(await checkoutId(db, "LP-0012"), "LP-0012");
   assert.equal((await db.list("order_ids")).length, 12);
 });
@@ -404,11 +404,11 @@ test("gateway requires matching paid link, invoiceNumber, INR and full amount", 
     h = await reserve(db, basket(), now, cashier);
   const o = {
     ...(await place(db, checkout(h.id), now, cashier)),
-    gateway: "PAY-0001",
+    gateway: "PAY0001",
   };
   const p: PayuLinkResult = {
     invoiceNumber: o.gateway,
-    paymentLink: "https://pmny.in/PAY-0001",
+    paymentLink: "https://pmny.in/PAY0001",
     currency: "INR",
     status: "paid",
     totalAmount: 69,
@@ -530,7 +530,7 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
     approve(counter.id),
     approve(counter.id),
   ]);
-  assert.equal(paid.orderId, "LP-0001");
+  assert.equal(paid.orderId, "LP0001");
   assert.equal(retry.orderId, paid.orderId);
   assert.equal(guest.method, "online");
   assert.equal((await catalog(db)).config.open, false);
@@ -631,7 +631,7 @@ test("staff can reconcile an online PayU payment idempotently, and matches rejec
   const paid = await reconcile();
   assert.deepEqual(paid, {
     confirmed: true,
-    orderId: "LP-0001",
+    orderId: "LP0001",
     reference: "mih_pay_1",
   });
   assert.deepEqual(await reconcile(), paid);
@@ -697,7 +697,7 @@ test("online payment verification issues one ID only after verified capture", as
   captured = true;
   const [first, retry] = await Promise.all([verify(), verify()]);
   assert("orderId" in first);
-  assert.equal(first.orderId, "LP-0001");
+  assert.equal(first.orderId, "LP0001");
   assert.deepEqual(retry, first);
   const calls = fetchCalls;
   assert.deepEqual(await verify(), first);

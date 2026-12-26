@@ -94,18 +94,36 @@ async function nextNumber(t: Tx, prefix: "PAY" | "LP") {
   let n = counter?.n ?? 0;
   check(Number.isSafeInteger(n) && n >= 0, "Invalid receipt counter.", 503);
   while (n < Number.MAX_SAFE_INTEGER) {
-    const id = prefix + "-" + String(++n).padStart(4, "0");
-    if (await t.get("orders/" + id)) continue;
-    if (prefix === "LP" && (await t.get("order_ids/" + id))) continue;
+    const seq = String(++n).padStart(4, "0");
+    const id = prefix + seq;
+    const legacy = prefix + "-" + seq;
+    if ((await t.get("orders/" + id)) || (await t.get("orders/" + legacy)))
+      continue;
+    if (
+      prefix === "LP" &&
+      ((await t.get("order_ids/" + id)) ||
+        (await t.get("order_ids/" + legacy)))
+    )
+      continue;
     t.put(path, { n });
     return id;
   }
   throw new Problem("Receipt counter exhausted.", 503);
 }
 export async function checkoutId(db: Read, reference: string) {
-  if (!reference.startsWith("LP-")) return reference;
-  const link = await db.get<{ order: string }>("order_ids/" + reference);
-  return link?.order ?? reference;
+  const legacy = reference.replace(/^(LP|PAY)(\d+)$/, "$1-$2");
+  if (reference.startsWith("LP")) {
+    const link =
+      (await db.get<{ order: string }>("order_ids/" + reference)) ??
+      (legacy !== reference
+        ? await db.get<{ order: string }>("order_ids/" + legacy)
+        : undefined);
+    if (link?.order) return link.order;
+  }
+  if (await db.get("orders/" + reference)) return reference;
+  if (legacy !== reference && (await db.get("orders/" + legacy)))
+    return legacy;
+  return reference;
 }
 async function restock(t: Tx, lines: Line[]) {
   await Promise.all(
@@ -357,7 +375,7 @@ export async function updateOrder(
         "Cannot verify this payment.",
       );
       check(o.method !== "cash" || o.expiresAt > now, "Cash order expired.");
-      if (id.startsWith("PAY-")) {
+      if (id.startsWith("PAY")) {
         o.orderId = await nextNumber(t, "LP");
         t.put("order_ids/" + o.orderId, { order: id });
       } else {

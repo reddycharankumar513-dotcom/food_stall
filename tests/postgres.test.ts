@@ -182,10 +182,10 @@ test(
         updateOrder(db, { id: order.id, op: "approve" }, now, admin!),
       ),
     );
-    assert.equal(approved[0].orderId, "LP-0001");
+    assert.equal(approved[0].orderId, "LP0001");
     assert.deepEqual(approved[0], approved[1]);
     const again = await postgresStore(pool, "prisma");
-    assert.deepEqual(await again.get("order_ids/LP-0001"), { order: order.id });
+    assert.deepEqual(await again.get("order_ids/LP0001"), { order: order.id });
     const data = await catalog(again);
     assert.equal(data.items.find((i) => i.id === bun.id)?.stock, 0);
     assert.equal(
@@ -272,7 +272,7 @@ test(
     const dashboard = await board.json();
     assert.equal(dashboard.me.id, uid);
     assert.equal(dashboard.orders[0].id, order.id);
-    assert.equal(dashboard.orders[0].orderId, "LP-0001");
+    assert.equal(dashboard.orders[0].orderId, "LP0001");
     assert.deepEqual(
       (
         await pool.query(
@@ -281,19 +281,19 @@ test(
       ).rows[0].data,
       { n: 375 },
     );
-    for (const id of ["LP-0001", " #lp - 1 ", "1", "PAY-0001"]) {
+    for (const id of ["LP0001", " #lp - 1 ", "1", "PAY0001", "PAY-0001"]) {
       const result = await post("track", "", { id, mobile: order.mobile });
       assert.equal(result.status, 200);
       const receipt = await result.json();
-      assert.equal(receipt.orderId, "LP-0001");
+      assert.equal(receipt.orderId, "LP0001");
       assert.equal(receipt.collection, approved[0].collection);
     }
     assert.equal(
-      (await post("track", "", { id: "LP-0001", mobile: "9000000001" })).status,
+      (await post("track", "", { id: "LP0001", mobile: "9000000001" })).status,
       404,
     );
     assert.equal(
-      (await post("track", "", { id: "LP-0001", key: randomUUID() })).status,
+      (await post("track", "", { id: "LP0001", key: randomUUID() })).status,
       404,
     );
     // Two cashiers on separate store instances confirm different receipts.
@@ -342,8 +342,8 @@ test(
       ),
     );
     assert.deepEqual(confirmations.map((o) => o.orderId).sort(), [
-      "LP-0002",
-      "LP-0003",
+      "LP0002",
+      "LP0003",
     ]);
     for (const { id, orderId } of confirmations) {
       const response = await post("track", "", {

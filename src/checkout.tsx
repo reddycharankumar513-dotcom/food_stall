@@ -469,34 +469,36 @@ export function Receipt({
           </small>
         )}
       </div>
-      <div className="soft stack">
-        <b>{o.stage}</b>
-        {o.stage !== "Cancelled" && (
-          <div className="steps">
-            {stages.slice(0, 5).map((stage, i) => (
-              <span
-                key={stage}
-                className={i <= stages.indexOf(o.stage) ? "done" : ""}
-              />
-            ))}
+      {!(o.stage === "Pending payment" && o.payment === "Pending") && (
+        <div className="soft stack">
+          <b>{o.stage}</b>
+          {o.stage !== "Cancelled" && (
+            <div className="steps">
+              {stages.slice(0, 5).map((stage, i) => (
+                <span
+                  key={stage}
+                  className={i <= stages.indexOf(o.stage) ? "done" : ""}
+                />
+              ))}
+            </div>
+          )}
+          <div className="row">
+            <b>{methods[o.method]}</b>
+            <b>{o.payment}</b>
           </div>
-        )}
-        <div className="row">
-          <b>{methods[o.method]}</b>
-          <b>{o.payment}</b>
+          {collect && !paid && (
+            <small>
+              <strong>
+                {o.method === "cash"
+                  ? "Pay at the counter by " + when(o.expiresAt) + " IST."
+                  : o.method === "upi"
+                    ? "We’ll confirm your order once staff verify your transfer."
+                    : "Payment is pending."}
+              </strong>
+            </small>
+          )}
         </div>
-        {collect && !paid && (
-          <small>
-            <strong>
-              {o.method === "cash"
-                ? "Pay at the counter by " + when(o.expiresAt) + " IST."
-                : o.method === "upi"
-                  ? "We’ll confirm your order once staff verify your transfer."
-                  : "Payment is pending."}
-            </strong>
-          </small>
-        )}
-      </div>
+      )}
       <Lines lines={o.lines} total={o.total} />
       <div>
         <strong>{o.name}</strong>
@@ -726,7 +728,7 @@ export function Track({
               required
               name="id"
               maxLength={64}
-              placeholder="LP-0001 or PAY-0001"
+              placeholder="LP0001 or PAY0001"
             />
           </Field>
           <Field label="Mobile number">

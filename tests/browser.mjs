@@ -188,9 +188,9 @@ try {
   );
   await click(owner, "Place order · ₹69");
   await owner.locator(".receipt h3").waitFor();
-  assert.match(await owner.locator(".receipt h3").innerText(), /^PAY-/);
+  assert.match(await owner.locator(".receipt h3").innerText(), /^PAY\d+$/);
   await owner.getByRole("dialog").getByText("Accept cash & confirm").click();
-  await owner.locator(".receipt").getByText("LP-0001").waitFor();
+  await owner.locator(".receipt").getByText("LP0001").waitFor();
   await click(owner, "Close");
   await owner.setViewportSize({ width: 360, height: 800 });
   assert.equal(
@@ -222,7 +222,7 @@ try {
     mockPaid = true;
     await click(customer, "Pay with PayU · ₹69");
     await customer.locator("#payu-success").click();
-    await customer.locator(".receipt").getByText("LP-0002").waitFor();
+    await customer.locator(".receipt").getByText("LP0002").waitFor();
     assert.equal((await isolated.list("order_ids")).length, 2);
   } finally {
     mockPaid = false;
@@ -365,7 +365,8 @@ try {
   await store.getByText("Payment was not completed on PayU. Retry payment below.").waitFor();
   const pending = await store.locator(".receipt h3").innerText();
   await checkStall(store.locator(".receipt"));
-  assert.equal(pending, "PAY-0001");
+  assert.equal(pending, "PAY0001");
+  assert.equal(await store.locator(".receipt .soft").count(), 0);
   assert.equal(await store.locator(".receipt .qr").count(), 0);
   mockPaid = true;
   await click(store, "Pay ₹69 with PayU");
@@ -374,7 +375,7 @@ try {
   const id = await store.locator(".receipt h3").innerText();
   const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
   const collectionQR = await store.locator(".receipt .qr").screenshot();
-  assert.equal(id, "LP-0001");
+  assert.equal(id, "LP0001");
   const ticket = kitchen.locator("article").filter({ hasText: id });
   await ticket.getByText("Start preparation").click();
   await ticket.getByText("Mark ready").click();
@@ -424,7 +425,7 @@ try {
     .getByText("Under verification", { exact: true })
     .waitFor();
   const ref2 = await admin.locator(".receipt h3").innerText();
-  assert.equal(ref2, "PAY-0002");
+  assert.equal(ref2, "PAY0002");
   await click(admin, "Close");
   await admin
     .locator("article")
@@ -436,7 +437,7 @@ try {
     .filter({ hasText: ref2 })
     .getByText("Verify & confirm")
     .click();
-  const id2 = "LP-0002";
+  const id2 = "LP0002";
   await admin.locator("article").filter({ hasText: id2 }).waitFor();
   await click(admin, "Close");
   const mixedTicket = kitchen.locator("article").filter({ hasText: id2 });

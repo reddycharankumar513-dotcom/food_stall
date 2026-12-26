@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Order, Staff } from "../src/model.js";
 import type { Db } from "./store.js";
 import { Problem, check, updateOrder } from "./orders.js";
@@ -365,9 +365,7 @@ export async function gateway(
       };
       const phone = formatPhone(order.mobile);
       // PayU Payment Links rejects hyphens/symbols in invoiceNumber.
-      const invoiceNumber =
-        order.id.replace(/[^a-zA-Z0-9]/g, "") +
-        randomBytes(2).toString("hex").toUpperCase();
+      const invoiceNumber = order.id.replace(/[^a-zA-Z0-9]/g, "");
       let created: PayuLinkResult;
       try {
         created = await payuTransport.createLink({

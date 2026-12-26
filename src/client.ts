@@ -67,7 +67,7 @@ export function useLive<T>(topic: string, load: () => Promise<T>) {
     // New payment references are private. Poll the authenticated receipt API
     // instead of adding public Firestore signal permissions for them.
     const watch =
-      connected && !useSupabase && !topic.startsWith("receipt_PAY-");
+      connected && !useSupabase && !/^receipt_PAY-?/.test(topic);
     if (watch)
       void import("./cloud")
         .then((c) => {

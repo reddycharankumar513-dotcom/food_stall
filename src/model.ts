@@ -115,7 +115,7 @@ export function normalizeReference(value: string) {
   const match = /^#?\s*(?:(LP|PAY)\s*-?\s*)?(\d{1,16})$/i.exec(value.trim());
   if (!match) return "";
   const digits = match[2].replace(/^0+(?=\d)/, "");
-  return (match[1]?.toUpperCase() ?? "LP") + "-" + digits.padStart(4, "0");
+  return (match[1]?.toUpperCase() ?? "LP") + digits.padStart(4, "0");
 }
 export type KitchenOrder = Pick<
   Order,

@@ -205,14 +205,14 @@ test("/api/create-order, /api/verify-payment, and /api/payu-return enforce PayU 
   const unpaid = await post("/api/verify-payment", { id: order.id, key: hold.id });
   assert.equal(unpaid.status, 409);
 
-  // Paid verify -> 200 and issues LP-0001
+  // Paid verify -> 200 and issues LP0001
   captured = true;
   const verified = await post("/api/verify-payment", { id: order.id, key: hold.id });
   assert.equal(verified.status, 200);
   const vBody = await verified.json();
   assert.equal(vBody.ok, true);
   assert.equal(vBody.verified, true);
-  assert.equal(vBody.order.orderId, "LP-0001");
+  assert.equal(vBody.order.orderId, "LP0001");
   assert.equal(vBody.order.reference, "mih_http_1");
 });
 
@@ -324,11 +324,11 @@ test("/api/payu-webhook verifies reverse SHA-512 hash and confirms pending onlin
   assert.equal(ok.status, 200);
   const body = await ok.json();
   assert.equal(body.ok, true);
-  assert.equal(body.orderId, "LP-0001");
+  assert.equal(body.orderId, "LP0001");
   assert.equal(body.reference, "mih_wh_1");
 
   // Duplicate webhook delivery is idempotent
   const replay = await sendWebhook(hash);
   assert.equal(replay.status, 200);
-  assert.equal((await replay.json()).orderId, "LP-0001");
+  assert.equal((await replay.json()).orderId, "LP0001");
 });

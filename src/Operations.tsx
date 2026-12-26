@@ -34,7 +34,7 @@ export function exportOrders(rows: Order[]) {
       "Reference",
     ],
     ...rows.map((o) => [
-      o.orderId ?? (o.id.startsWith("LP-") ? o.id : ""),
+      o.orderId ?? (/^LP/.test(o.id) ? o.id : ""),
       o.id,
       new Date(o.created).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
       o.name,
