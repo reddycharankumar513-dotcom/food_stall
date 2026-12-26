@@ -10,6 +10,7 @@ import type {
 import {
   menuCategory,
   receiptNumber,
+  hasVegPair,
   itemLabel,
   unit,
 } from "../src/model.js";
@@ -179,6 +180,7 @@ export async function reserve(
       items.reduce((sum, i) => sum + i.qty, 0) <= s.maxQty,
       "Order limit is " + s.maxQty + " items.",
     );
+    let menuItemsCache: Item[] | undefined;
     const lines: Line[] = await Promise.all(
       items.map(async ({ id, qty }) => {
         const item =
@@ -188,17 +190,24 @@ export async function reserve(
           item?.enabled && menuCategory(item.category),
           "An item is no longer available.",
         );
+        if (!item.addon && !item.curry && !menuItemsCache) {
+          menuItemsCache = await db.list<Item>("menu_items");
+        }
+        const label = itemLabel(
+          item,
+          menuItemsCache ? hasVegPair(menuItemsCache, item) : false,
+        );
         check(
           item.stock >= qty,
           item.stock
-            ? "Please reduce the quantity of " + itemLabel(item) + "."
-            : itemLabel(item) + " is sold out.",
+            ? "Please reduce the quantity of " + label + "."
+            : label + " is sold out.",
         );
         setItem(t, { ...item, stock: item.stock - qty });
         return {
           id,
           qty,
-          name: itemLabel(item),
+          name: label,
           price: unit(item),
           addon: item.addon,
         };

@@ -44,9 +44,26 @@ export type Item = {
 };
 export const curryLabel = (item: Pick<Item, "veg">) =>
   item.veg ? "Veg Curry" : "Non-Veg Curry";
-export const itemLabel = (item: Pick<Item, "name" | "veg" | "curry">) => {
+export const choiceLabel = (item: Pick<Item, "veg" | "curry">) =>
+  item.curry ? curryLabel(item) : item.veg ? "Veg" : "Non-Veg";
+export const hasVegPair = (
+  items: Pick<Item, "name" | "category" | "veg" | "addon">[],
+  item: Pick<Item, "name" | "category" | "veg" | "addon">,
+) =>
+  !item.addon &&
+  items.some(
+    (other) =>
+      !other.addon &&
+      other.category === item.category &&
+      other.name.trim().toLowerCase() === item.name.trim().toLowerCase() &&
+      other.veg !== item.veg,
+  );
+export const itemLabel = (
+  item: Pick<Item, "name" | "veg" | "curry">,
+  paired = false,
+) => {
   const name = item.name === "Nool Poratta" ? "Nool Parotta" : item.name;
-  return item.curry ? name + " · " + curryLabel(item) : name;
+  return item.curry || paired ? name + " · " + choiceLabel(item) : name;
 };
 export type Config = {
   logo: string;

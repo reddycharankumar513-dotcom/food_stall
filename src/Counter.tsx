@@ -1,8 +1,10 @@
 import { Banknote, ShoppingBag } from "lucide-react";
 import { Qty } from "./ui";
 import {
+  choiceLabel,
   dateIST,
   foodSubtotal,
+  hasVegPair,
   itemLabel,
   money,
   unit,
@@ -68,19 +70,21 @@ export function Counter({
         <div className="counter-menu">
           {food.map((i) => {
             const count = cart[i.id] || 0;
+            const paired = hasVegPair(food, i);
+            const label = itemLabel(i, paired);
             return (
               <div className="counter-item" key={i.id}>
                 <img src={i.image || "/mark.svg"} alt="" />
                 <div>
                   <b>{i.name}</b>
                   <small>
-                    {i.curry && (i.veg ? "Veg curry · " : "Non-veg curry · ")}
+                    {(i.curry || paired) && choiceLabel(i) + " · "}
                     {money(unit(i))}
                   </small>
                 </div>
                 {i.stock || count ? (
                   <Qty
-                    name={itemLabel(i)}
+                    name={label}
                     max={Math.min(i.stock, data.config.maxQty - qty + count)}
                     count={count}
                     change={(n) => change(i.id, n)}

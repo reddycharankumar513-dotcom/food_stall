@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   categories,
+  hasVegPair,
   itemLabel,
   money,
   unit,
@@ -371,24 +372,26 @@ export default function Settings({ page, data, refresh }: PanelProps) {
             .filter(
               (i) =>
                 (inventory || i.addon === addon) &&
-                match(itemLabel(i) + " " + i.category),
+                match(itemLabel(i, hasVegPair(data.items, i)) + " " + i.category),
             )
-            .map((i) => (
-              <div className="record" key={i.id}>
-                <img className="thumb" src={i.image || "/mark.svg"} alt="" />
-                <div className="grow">
-                  <b>{itemLabel(i)}</b>
-                  <p>
-                    {money(unit(i))} · {i.stock} available ·{" "}
-                    {i.enabled ? (i.stock ? "Active" : "Sold out") : "Hidden"}
-                  </p>
-                  {i.description && (
-                    <small className="block muted">{i.description}</small>
-                  )}
-                </div>
-                <button className="secondary" onClick={() => setEdit(i)}>
-                  Edit
-                </button>
+            .map((i) => {
+              const label = itemLabel(i, hasVegPair(data.items, i));
+              return (
+                <div className="record" key={i.id}>
+                  <img className="thumb" src={i.image || "/mark.svg"} alt="" />
+                  <div className="grow">
+                    <b>{label}</b>
+                    <p>
+                      {money(unit(i))} · {i.stock} available ·{" "}
+                      {i.enabled ? (i.stock ? "Active" : "Sold out") : "Hidden"}
+                    </p>
+                    {i.description && (
+                      <small className="block muted">{i.description}</small>
+                    )}
+                  </div>
+                  <button className="secondary" onClick={() => setEdit(i)}>
+                    Edit
+                  </button>
                 <button
                   disabled={busy}
                   className="secondary"
@@ -421,14 +424,21 @@ export default function Settings({ page, data, refresh }: PanelProps) {
                   className="link"
                   disabled={busy}
                   onClick={() => {
-                    if (confirm("Remove " + itemLabel(i) + " from the menu?"))
+                    if (
+                      confirm(
+                        "Remove " +
+                          itemLabel(i, hasVegPair(data.items, i)) +
+                          " from the menu?",
+                      )
+                    )
                       save("deleteItem", i);
                   }}
                 >
                   Remove
                 </button>
               </div>
-            ))}
+              );
+            })}
           {!data.items.some((i) => inventory || i.addon === addon) && (
             <p>No items yet.</p>
           )}

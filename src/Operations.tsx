@@ -8,6 +8,7 @@ import {
   methods,
   receiptNumber,
   normalizeReference,
+  hasVegPair,
   itemLabel,
   money,
   stages,
@@ -548,17 +549,20 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           <div className="stack">
             {data.items
               .filter((i) => !i.addon && i.enabled && i.stock)
-              .map((i) => (
-                <div className="row" key={i.id}>
-                  {itemLabel(i)} · {money(unit(i))}
-                  <Qty
-                    name={itemLabel(i)}
-                    max={i.stock}
-                    count={cart[i.id] || 0}
-                    change={(n) => count({ ...cart, [i.id]: n })}
-                  />
-                </div>
-              ))}
+              .map((i) => {
+                const label = itemLabel(i, hasVegPair(data.items, i));
+                return (
+                  <div className="row" key={i.id}>
+                    {label} · {money(unit(i))}
+                    <Qty
+                      name={label}
+                      max={i.stock}
+                      count={cart[i.id] || 0}
+                      change={(n) => count({ ...cart, [i.id]: n })}
+                    />
+                  </div>
+                );
+              })}
             <button
               disabled={!Object.values(cart).some(Boolean)}
               className="primary"

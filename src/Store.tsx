@@ -22,7 +22,7 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   money,
   foodSubtotal,
-  curryLabel,
+  choiceLabel,
   itemLabel,
   unit,
   type Item,
@@ -138,24 +138,33 @@ function Hero({
     </section>
   );
 }
-// Keep each curry orderable by its own ID while sharing a dish photo and title.
+// Group same-dish choices (e.g. Veg and Non-Veg) into one card while keeping IDs independent.
 function groupDishes(items: Item[]) {
   const groups = new Map<string, Item[]>();
   for (const item of items) {
-    const key = item.curry
-      ? JSON.stringify([
-          item.category,
-          item.name,
-          item.image,
-          item.description,
-          item.badge,
-        ])
-      : item.id;
+    const key = JSON.stringify([
+      item.category,
+      item.name.trim().toLowerCase(),
+    ]);
     const group = groups.get(key);
     if (group) group.push(item);
     else groups.set(key, [item]);
   }
-  return [...groups.values()];
+  return [...groups.values()].map((group) => {
+    const sorted = [...group].sort((a, b) => Number(b.veg) - Number(a.veg));
+    const head = {
+      ...sorted[0],
+      image: sorted.find((i) => i.image)?.image || sorted[0].image,
+      description:
+        sorted.find((i) => i.description)?.description || sorted[0].description,
+      badge: sorted.find((i) => i.badge)?.badge || sorted[0].badge,
+    };
+    return {
+      item: head,
+      all: sorted,
+      paired: sorted.length > 1 || sorted.some((i) => i.curry),
+    };
+  });
 }
 export default function Store() {
   const { data, error, refresh } = useLive<Catalog>("store", () =>
@@ -210,20 +219,24 @@ export default function Store() {
     .replace(/\b(?:nv|non[- ]?veg)\b/g, "non-veg");
   const vegQuery = /\bveg\b/.test(query.replaceAll("non-veg", ""));
   const list = groupDishes(data.items.filter((i) => !i.addon))
-    .map((items) => ({
-      item: items[0],
-      choices: items.filter(
+    .map(({ item, all, paired }) => ({
+      item,
+      all,
+      paired,
+      choices: all.filter(
         (i) =>
           (!(veg || vegQuery) || i.veg) &&
-          (itemLabel(i) + " " + i.description).toLowerCase().includes(query),
+          (itemLabel(i, paired) + " " + i.description)
+            .toLowerCase()
+            .includes(query),
       ),
     }))
     .filter(
-      ({ item, choices }) =>
+      ({ item, all, choices }) =>
         choices.length > 0 &&
         (category === "All Items" ||
           category === item.category ||
-          (category === "Saved" && saved.includes(item.id))),
+          (category === "Saved" && all.some((i) => saved.includes(i.id)))),
     );
   const count = data.items.reduce((sum, i) => sum + (cart[i.id] || 0), 0);
   const foodTotal = foodSubtotal(data.items, cart);
@@ -338,8 +351,8 @@ export default function Store() {
                 })}
               </div>
               <div className="food-grid">
-                {list.map(({ item, choices }, index) => {
-                  const liked = saved.includes(item.id);
+                {list.map(({ item, all, paired, choices }, index) => {
+                  const liked = all.some((i) => saved.includes(i.id));
                   return (
                     <article key={item.id} className="card">
                       <div className="photo">
@@ -383,7 +396,7 @@ export default function Store() {
                       </div>
                       <div className="card-body">
                         <h3>
-                          {!item.curry && <FoodLabel item={item} />}
+                          {!paired && <FoodLabel item={item} />}
                           {item.name}
                         </h3>
                         <p>{item.description}</p>
@@ -391,13 +404,13 @@ export default function Store() {
                           const qty = cart[choice.id] || 0;
                           return (
                             <div
-                              className={choice.curry ? "curry-choice" : "row"}
+                              className={paired ? "curry-choice" : "row"}
                               key={choice.id}
                             >
-                              {choice.curry && (
+                              {paired && (
                                 <span className="curry-name">
                                   <FoodLabel item={choice} />
-                                  {curryLabel(choice)}
+                                  {choiceLabel(choice)}
                                 </span>
                               )}
                               <div>
@@ -413,7 +426,7 @@ export default function Store() {
                                     choice.stock,
                                     qty + s.maxQty - count,
                                   )}
-                                  name={itemLabel(choice)}
+                                  name={itemLabel(choice, paired)}
                                   change={(n) => change(choice.id, n)}
                                 />
                               ) : (

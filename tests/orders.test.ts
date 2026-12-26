@@ -14,6 +14,7 @@ import {
 } from "../server/orders.js";
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
+import { hasVegPair, itemLabel } from "../src/model.js";
 import {
   clearPayuTokenCache,
   gateway,
@@ -117,6 +118,38 @@ test("all dishes offer independent prices, stock, and veg-only choices", async (
   assert.equal(updated.items[0].curry, true);
   assert.equal(updated.items[1].stock, 47);
   assert.equal(updated.items[1].price, 7900);
+
+  // Two items sharing category and name (one Veg, one Non-Veg) without curry flag pair together.
+  const chilliBase = {
+    description: "Tossed parotta",
+    category: "Parottas",
+    badge: "",
+    image: "",
+    discount: 0,
+    stock: 10,
+    enabled: true,
+    addon: false,
+    curry: false,
+    position: 20,
+  };
+  await manage(db, admin, "saveItem", { ...chilliBase, name: "Chilli Parotta", price: 9000, veg: true }, now, async () => "");
+  await manage(db, admin, "saveItem", { ...chilliBase, name: "chilli parotta", price: 11000, veg: false }, now, async () => "");
+  const pairedCatalog = (await catalog(db)).items;
+  const vegChilli = pairedCatalog.find((i) => i.name === "Chilli Parotta" && i.veg)!;
+  const nvChilli = pairedCatalog.find((i) => i.name === "chilli parotta" && !i.veg)!;
+  assert.equal(hasVegPair(pairedCatalog, vegChilli), true);
+  assert.equal(itemLabel(vegChilli, true), "Chilli Parotta · Veg");
+  assert.equal(itemLabel(nvChilli, true), "chilli parotta · Non-Veg");
+  const pairHold = await reserve(
+    db,
+    { key: randomUUID(), items: [{ id: vegChilli.id, qty: 1 }, { id: nvChilli.id, qty: 1 }], total: 20000 },
+    now,
+    cashier,
+  );
+  assert.deepEqual(
+    pairHold.lines.map((l) => l.name),
+    ["Chilli Parotta · Veg", "chilli parotta · Non-Veg"],
+  );
 });
 test("previous demo menu is hidden once, preserving the extra and receipts", async () => {
   const db = memory();

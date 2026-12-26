@@ -9,7 +9,7 @@ import {
   YAxis,
   Legend,
 } from "recharts";
-import { dateIST, money, itemLabel } from "./model";
+import { dateIST, money, hasVegPair, itemLabel } from "./model";
 import { series, summary } from "./accounting";
 import { api, csv, useTask } from "./client";
 import { Field, Notice, Switch } from "./ui";
@@ -189,7 +189,13 @@ export default function Reports({ data, page, refresh }: PanelProps) {
           <p className="muted">
             {data.items
               .filter((i) => i.enabled && i.stock <= 5)
-              .map((i) => itemLabel(i) + " (" + i.stock + " left)")
+              .map(
+                (i) =>
+                  itemLabel(i, hasVegPair(data.items, i)) +
+                  " (" +
+                  i.stock +
+                  " left)",
+              )
               .join(" · ") || "No items running low"}
           </p>
         </div>

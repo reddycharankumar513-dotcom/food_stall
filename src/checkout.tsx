@@ -13,6 +13,7 @@ import {
   methods,
   receiptNumber,
   foodSubtotal,
+  hasVegPair,
   itemLabel,
   money,
   stages,
@@ -140,26 +141,29 @@ export function Cart({
             </button>
           </div>
         )}
-        {items.map((i) => (
-          <div className="row" key={i.id}>
-            <img className="thumb" src={i.image || "/mark.svg"} alt="" />
-            <div className="grow">
-              <b>{itemLabel(i)}</b>
-              <p>{money(unit(i) * cart[i.id])}</p>
-              {i.stock < cart[i.id] && (
-                <small className="low">
-                  {i.stock ? "Reduce the quantity to continue." : "Sold out"}
-                </small>
-              )}
+        {items.map((i) => {
+          const label = itemLabel(i, hasVegPair(data.items, i));
+          return (
+            <div className="row" key={i.id}>
+              <img className="thumb" src={i.image || "/mark.svg"} alt="" />
+              <div className="grow">
+                <b>{label}</b>
+                <p>{money(unit(i) * cart[i.id])}</p>
+                {i.stock < cart[i.id] && (
+                  <small className="low">
+                    {i.stock ? "Reduce the quantity to continue." : "Sold out"}
+                  </small>
+                )}
+              </div>
+              <Qty
+                name={label}
+                count={cart[i.id]}
+                max={Math.min(i.stock, s.maxQty - count + cart[i.id])}
+                change={(n) => change(i.id, n)}
+              />
             </div>
-            <Qty
-              name={itemLabel(i)}
-              count={cart[i.id]}
-              max={Math.min(i.stock, s.maxQty - count + cart[i.id])}
-              change={(n) => change(i.id, n)}
-            />
-          </div>
-        ))}
+          );
+        })}
         {!!items.length &&
           data.items
             .filter((i) => i.addon && !cart[i.id] && i.stock > 0)
