@@ -727,12 +727,12 @@ export function Track({
         </div>
       ) : (
         <form className="stack" onSubmit={submit}>
-          <Field label="Order ID or payment reference">
+          <Field label="Order ID">
             <input
               required
               name="id"
               maxLength={64}
-              placeholder="LP0001 or PAY0001"
+              placeholder="LP0001"
             />
           </Field>
           <Field label="Mobile number">
