@@ -527,11 +527,21 @@ export function Receipt({
         {o.instructions && <p>{o.instructions}</p>}
       </div>
       {collect && paid && o.collection && (
-        <div className="qr">
-          <QRCodeSVG value={number + ":" + o.collection} size={136} />
+        <div className="qr" aria-live="polite">
+          <QRCodeSVG value={number + ":" + o.collection} size={144} />
           <b>Collection code · {o.collection}</b>
-          <small>Show at pickup</small>
+          <small>
+            Single-use 8-digit code · Show at Stall No. 16 when Ready for pickup
+          </small>
         </div>
+      )}
+      {o.stage === "Completed" && o.completedAt && (
+        <small className="block">
+          <strong>
+            Collected · {when(o.completedAt)} IST
+            {o.completedByEmail ? ` · Verified by ${o.completedByEmail}` : ""}
+          </strong>
+        </small>
       )}
       {o.razorpayPaymentId && (
         <small className="block">
@@ -564,7 +574,7 @@ function downloadReceiptFile(o: Order, config: Config) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${esc(num)}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:520px;margin:24px auto;padding:20px;border:1px solid #eadfce;border-radius:12px}h2{margin:0 0 6px}table{width:100%;border-collapse:collapse;margin:14px 0}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}td:last-child,th:last-child{text-align:right}</style></head>
 <body><h2>LIVE PAROTTA · Kerala Specials</h2>
-<p><strong>Order ID:</strong> ${esc(num)}<br><strong>Ref:</strong> ${esc(o.id)}<br><strong>Status:</strong> ${esc(o.payment)} · ${esc(o.stage)}<br><strong>Date (IST):</strong> ${esc(when(o.paidAt || o.created))}<br><strong>Customer:</strong> ${esc(o.name)}${o.mobile ? " · " + esc(o.mobile) : ""}<br><strong>Method:</strong> ${esc(methods[o.method])}${o.paymentMethod ? " (" + esc(o.paymentMethod.toUpperCase()) + ")" : ""}${o.razorpayPaymentId ? "<br><strong>Razorpay Payment ID:</strong> " + esc(o.razorpayPaymentId) : ""}</p>
+<p><strong>Order ID:</strong> ${esc(num)}<br><strong>Ref:</strong> ${esc(o.id)}<br><strong>Status:</strong> ${esc(o.payment)} · ${esc(o.stage)}<br><strong>Date (IST):</strong> ${esc(when(o.paidAt || o.created))}<br><strong>Customer:</strong> ${esc(o.name)}${o.mobile ? " · " + esc(o.mobile) : ""}<br><strong>Method:</strong> ${esc(methods[o.method])}${o.paymentMethod ? " (" + esc(o.paymentMethod.toUpperCase()) + ")" : ""}${o.razorpayPaymentId ? "<br><strong>Razorpay Payment ID:</strong> " + esc(o.razorpayPaymentId) : ""}${o.payment === "Paid" && o.stage !== "Completed" && o.stage !== "Cancelled" && o.collection ? "<br><strong>8-Digit Collection Code:</strong> " + esc(o.collection) : ""}${o.stage === "Completed" && o.completedAt ? "<br><strong>Collected:</strong> " + esc(when(o.completedAt)) + " IST" : ""}</p>
 <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>
 ${o.lines.map((l) => `<tr><td>${esc(l.name)}</td><td>${l.qty}</td><td>${esc(money(l.qty * l.price))}</td></tr>`).join("")}
 </tbody><tfoot><tr><th colspan="2">Total (${esc(o.payment)})</th><th>${esc(money(o.total))}</th></tr></tfoot></table>

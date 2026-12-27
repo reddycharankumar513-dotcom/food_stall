@@ -57,6 +57,7 @@ server.on("request", (req, res) => {
     path === "/api/verify-payment" ||
     path === "/api/health" ||
     path.startsWith("/api/payments/") ||
+    path.startsWith("/api/orders/") ||
     path.startsWith("/api/admin/")
   )
     void endpoint(req, res);

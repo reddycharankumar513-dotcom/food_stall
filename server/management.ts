@@ -24,6 +24,7 @@ import * as v from "./validation.js";
 import { defaultItemDescription, resolveProductId } from "./menu.js";
 import { gatewayEnabled, razorpayConfig } from "./paymentConfig.js";
 import { probeGatewayDiagnostic, type RazorpayTransport } from "./razorpay.js";
+import { ensureOrderCollectionCode } from "./collection.js";
 import { ownerId } from "./owner.js";
 
 // Keep catalog snapshots small. Payment screenshots never use this public path.
@@ -122,6 +123,16 @@ export async function board(
           stage: order.stage,
         })),
     };
+  const reconciledOrders = await Promise.all(
+    orders.map(async (o) =>
+      o.payment === "Paid" &&
+      o.stage !== "Completed" &&
+      o.stage !== "Cancelled" &&
+      !/^[0-9]{8}$/.test(o.collection || "")
+        ? (await ensureOrderCollectionCode(db, o)) ?? o
+        : o,
+    ),
+  );
   const admin = me.role === "admin";
   const [data, payments, refunds, settlements, expenses, logs, staff, partners, partnerEntries, gatewayDiagnostic] =
     await Promise.all([
@@ -144,7 +155,7 @@ export async function board(
     ...(gatewayDiagnostic && { gatewayDiagnostic }),
     ownerLogin: !!db.ownerLogin && !db.demo && me.id === ownerId,
     me,
-    orders,
+    orders: reconciledOrders,
     payments: payments.sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)),
     refunds: refunds.sort((a, b) => (b.created || 0) - (a.created || 0)),
     settlements: settlements.sort((a, b) => (b.created || 0) - (a.created || 0)),

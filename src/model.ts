@@ -189,6 +189,11 @@ export type Order = {
   paidAt: number;
   refundedAt: number;
   collection: string;
+  collectionIssuedAt?: number;
+  collectionUsedAt?: number;
+  completedAt?: number;
+  completedBy?: string;
+  completedByEmail?: string;
   walkIn: boolean;
   gateway?: string;
   gatewayUrl?: string;

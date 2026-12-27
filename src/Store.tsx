@@ -386,11 +386,18 @@ export default function Store() {
     import.meta.env.VITE_STALL_NAMESPACE + ".receipts",
     [],
   );
-  const [receipt, setReceipt] = useState<Recent>();
+  const activeReceiptKey = import.meta.env.VITE_STALL_NAMESPACE + ".activeReceipt";
+  const [receipt, setReceipt] = useState<Recent | undefined>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(activeReceiptKey) ?? "null") ?? undefined;
+    } catch {
+      return undefined;
+    }
+  });
   const [category, select] = useState("All Items");
   const [search, find] = useState("");
   const [veg, toggle] = useState(false);
-  const [modal, open] = useState("");
+  const [modal, open] = useState(() => (receipt ? "track" : ""));
   if (!data)
     return (
       <main className="loading">
@@ -452,6 +459,12 @@ export default function Store() {
   }
   function track(row?: Recent) {
     setReceipt(row);
+    try {
+      if (row) sessionStorage.setItem(activeReceiptKey, JSON.stringify(row));
+      else sessionStorage.removeItem(activeReceiptKey);
+    } catch {
+      /* session storage optional */
+    }
     if (row) {
       const savedRow: Recent = {
         id: row.id,
@@ -464,7 +477,14 @@ export default function Store() {
     }
     open("track");
   }
-  const close = () => open("");
+  const close = () => {
+    try {
+      sessionStorage.removeItem(activeReceiptKey);
+    } catch {
+      /* ignore */
+    }
+    open("");
+  };
   return (
     <>
       <div className="top-banner">

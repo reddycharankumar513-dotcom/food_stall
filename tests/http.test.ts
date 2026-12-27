@@ -312,6 +312,52 @@ test("Complete Razorpay REST lifecycle: create-order, verify, receipt, status, h
   });
   assert.equal(refRes.status, 200);
   assert.equal((await refRes.json()).refundId, "rfnd_http_1");
+
+  // Collection code REST endpoints: regenerate & verify-collection & backfill
+  const hCash = await reserve(
+    db,
+    { key: crypto.randomUUID(), items: [{ id: "bun-veg", qty: 1 }], total: 6900 },
+    now,
+  );
+  const cashOrd = await place(
+    db,
+    {
+      key: hCash.id,
+      walkIn: false,
+      name: "Cash Collector",
+      mobile: "9000000001",
+      pickup: "",
+      instructions: "",
+      method: "cash",
+      reference: "",
+      proof: "",
+    },
+    now,
+  );
+  await post("/api/stall", { action: "change", id: cashOrd.id, op: "approve" });
+  await post("/api/stall", { action: "change", id: cashOrd.id, op: "start" });
+  await post("/api/stall", { action: "change", id: cashOrd.id, op: "ready" });
+  const regenRes = await post("/api/orders/regenerate-collection", { id: cashOrd.id });
+  assert.equal(regenRes.status, 200);
+  const regenBody = await regenRes.json();
+  assert.match(regenBody.collection, /^[0-9]{8}$/);
+  const verRes = await post("/api/orders/verify-collection", {
+    id: cashOrd.id,
+    code: regenBody.collection,
+  });
+  assert.equal(verRes.status, 200);
+  const verBody = await verRes.json();
+  assert.equal(verBody.order.stage, "Completed");
+  assert.equal(verBody.order.completedBy, "demo");
+  // Re-submitting same single-use code is rejected
+  const replayVer = await post("/api/orders/verify-collection", {
+    id: cashOrd.id,
+    code: regenBody.collection,
+  });
+  assert.equal(replayVer.status, 409);
+
+  const bfRes = await post("/api/admin/backfill-collection-codes", {});
+  assert.equal(bfRes.status, 200);
 });
 
 test("/api/payments/webhook enforces raw-body HMAC-SHA256, handles payment.failed and settlement.processed", async (t) => {

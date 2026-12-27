@@ -19,6 +19,7 @@ import {
   Problem,
   updateOrder,
 } from "./orders.js";
+import { ensureOrderCollectionCode } from "./collection.js";
 import { assertRazorpayEnv, gatewayEnabled, razorpayConfig } from "./paymentConfig.js";
 import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
@@ -1146,20 +1147,27 @@ export async function getPaymentStatus(
     }
   }
 
+  const ensured = await ensureOrderCollectionCode(db, order);
+  const current = ensured ?? order;
   const payment = await db.get<PaymentRecord>("payments/" + id);
   return {
-    orderId: order.id,
-    receiptNumber: receiptNumber(order),
-    stage: order.stage,
-    payment: order.payment,
-    method: order.method,
-    paymentMethod: order.paymentMethod || payment?.paymentMethod || order.method,
-    amount: order.total,
+    orderId: current.id,
+    receiptNumber: receiptNumber(current),
+    stage: current.stage,
+    payment: current.payment,
+    method: current.method,
+    paymentMethod: current.paymentMethod || payment?.paymentMethod || current.method,
+    amount: current.total,
     currency: "INR",
-    razorpayOrderId: order.razorpayOrderId,
-    razorpayPaymentId: order.razorpayPaymentId,
-    paidAt: order.paidAt,
-    refundedAt: order.refundedAt,
+    razorpayOrderId: current.razorpayOrderId,
+    razorpayPaymentId: current.razorpayPaymentId,
+    ...(current.payment === "Paid" &&
+      current.stage !== "Completed" &&
+      current.stage !== "Cancelled" &&
+      current.collection && { collection: current.collection }),
+    paidAt: current.paidAt,
+    refundedAt: current.refundedAt,
+    completedAt: current.completedAt,
   };
 }
 
@@ -1223,28 +1231,35 @@ export async function getPaymentReceipt(
   const order = await db.get<Order>("orders/" + orderId);
   check(order, "Receipt not found.", 404);
   await assertOrderAccess(db, order.id, suppliedKey, actor);
-  if (!match) match = await db.get<PaymentRecord>("payments/" + order.id);
+  const ensured = await ensureOrderCollectionCode(db, order);
+  const current = ensured ?? order;
+  if (!match) match = await db.get<PaymentRecord>("payments/" + current.id);
 
   return {
-    receiptNumber: receiptNumber(order),
-    internalOrderId: order.id,
-    razorpayOrderId: order.razorpayOrderId || "",
-    razorpayPaymentId: order.razorpayPaymentId || "",
-    customerName: order.name,
-    mobile: order.mobile,
-    method: order.method,
-    paymentMethod: order.paymentMethod || match?.paymentMethod || order.method,
-    status: order.payment,
-    stage: order.stage,
-    amount: order.total,
-    fee: order.fee ?? match?.fee ?? 0,
-    tax: order.tax ?? match?.tax ?? 0,
+    receiptNumber: receiptNumber(current),
+    internalOrderId: current.id,
+    razorpayOrderId: current.razorpayOrderId || "",
+    razorpayPaymentId: current.razorpayPaymentId || "",
+    customerName: current.name,
+    mobile: current.mobile,
+    method: current.method,
+    paymentMethod: current.paymentMethod || match?.paymentMethod || current.method,
+    status: current.payment,
+    stage: current.stage,
+    amount: current.total,
+    fee: current.fee ?? match?.fee ?? 0,
+    tax: current.tax ?? match?.tax ?? 0,
     currency: "INR",
-    lines: order.lines,
-    created: order.created,
-    paidAt: order.paidAt,
-    refundedAt: order.refundedAt,
-    settlementStatus: order.settlementStatus || match?.settlementStatus || "pending",
+    lines: current.lines,
+    ...(current.payment === "Paid" &&
+      current.stage !== "Completed" &&
+      current.stage !== "Cancelled" &&
+      current.collection && { collection: current.collection }),
+    created: current.created,
+    paidAt: current.paidAt,
+    refundedAt: current.refundedAt,
+    completedAt: current.completedAt,
+    settlementStatus: current.settlementStatus || match?.settlementStatus || "pending",
   };
 }
 

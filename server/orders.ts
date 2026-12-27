@@ -1,4 +1,4 @@
-import { randomUUID, randomInt } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type {
   Config,
   Hold,
@@ -17,6 +17,14 @@ import {
 import type { Tx, Db, Read } from "./store.js";
 import { gatewayEnabled, razorpayConfig } from "./paymentConfig.js";
 import { resolveProductId } from "./menu.js";
+import {
+  ensureOrderCollectionCode,
+  issueCollectionCodeTx,
+  recordFailedCollectionAttempt,
+  verifyCollectionHash,
+  type CollectionRecord,
+} from "./collection.js";
+import { sendCollectionCodeNotification } from "./notifications.js";
 import * as v from "./validation.js";
 
 export class Problem extends Error {
@@ -403,7 +411,7 @@ export async function updateOrder(
     "Access denied.",
     403,
   );
-  return db.tx(async (t) => {
+  const result = await db.tx(async (t) => {
     const id = await checkoutId(t, reference);
     const order = await t.get<Order>("orders/" + id);
     check(order, "Order not found.", 404);
@@ -416,7 +424,7 @@ export async function updateOrder(
         "Gateway mismatch.",
       );
       if (o.payment === "Paid" && o.reference === verifiedGateway.reference)
-        return order;
+        return { kind: "ok" as const, order, notify: false };
       o.reference = verifiedGateway.reference;
       if (verifiedGateway.razorpayOrderId)
         o.razorpayOrderId = verifiedGateway.razorpayOrderId;
@@ -431,8 +439,10 @@ export async function updateOrder(
       if (verifiedGateway.settlementStatus)
         o.settlementStatus = verifiedGateway.settlementStatus;
     }
+    let notify = false;
     if (op === "approve") {
-      if (o.payment === "Paid" && o.method !== "online") return order;
+      if (o.payment === "Paid" && o.method !== "online")
+        return { kind: "ok" as const, order, notify: false };
       check(
         o.stage === "Pending payment" &&
           (o.method !== "online" || verifiedGateway),
@@ -445,10 +455,11 @@ export async function updateOrder(
       } else {
         o.orderId = id;
       }
-      o.collection ||= String(randomInt(10000000, 100000000));
       o.payment = "Paid";
       o.stage = "Confirmed";
       o.paidAt = now;
+      await issueCollectionCodeTx(t, o, now, actor, false);
+      notify = true;
     } else if (op === "reject" || op === "cancel" || op === "refund") {
       if (op === "refund") {
         check(
@@ -485,12 +496,39 @@ export async function updateOrder(
         o.stage === from && o.payment === "Paid",
         "Order must be " + from.toLowerCase() + " and paid.",
       );
-      if (to === "Completed")
+      if (to === "Completed") {
+        if (!/^[0-9]{8}$/.test(o.collection || "") && !(await t.get<CollectionRecord>("collection_codes/" + id))) {
+          throw new Problem("Collection code has not been issued for this order.", 409);
+        }
+        await issueCollectionCodeTx(t, o, now, actor, false);
+        const rec = await t.get<CollectionRecord>("collection_codes/" + id);
+        check(rec, "Collection verification record missing.", 409);
         check(
-          o.collection && code === o.collection,
-          "Invalid collection code.",
-          403,
+          !rec.lockedUntil || rec.lockedUntil <= now,
+          "Too many invalid collection attempts. Wait 5 minutes or regenerate the code.",
+          429,
         );
+        check(!rec.usedAt, "Collection code has already been used.", 409);
+        const supplied = (code || "").trim();
+        if (!verifyCollectionHash(rec, supplied)) {
+          return { kind: "bad_code" as const, orderId: id };
+        }
+        t.put("collection_codes/" + id, {
+          ...rec,
+          usedAt: now,
+          completedBy: actor.id,
+          completedByEmail: actor.email,
+          failedAttempts: 0,
+          lockedUntil: 0,
+        });
+        o.collection = "";
+        o.collectionUsedAt = now;
+        o.completedAt = now;
+        o.completedBy = actor.id;
+        o.completedByEmail = actor.email;
+      } else {
+        await issueCollectionCodeTx(t, o, now, actor, false);
+      }
       o.stage = to;
     }
     if (!kitchen) {
@@ -498,6 +536,73 @@ export async function updateOrder(
       signal(t);
     }
     record(t, o, actor.email, op);
-    return o;
+    return { kind: "ok" as const, order: o, notify };
   });
+
+  if (result.kind === "bad_code") {
+    const attempt = await recordFailedCollectionAttempt(db, result.orderId, now, actor);
+    throw new Problem(
+      attempt.locked
+        ? "Too many invalid collection attempts. Wait 5 minutes or regenerate the code."
+        : "Invalid collection code.",
+      attempt.locked ? 429 : 403,
+    );
+  }
+  if (result.notify) {
+    void sendCollectionCodeNotification(db, result.order, now).catch(() => undefined);
+  }
+  return result.order;
+}
+
+export async function regenerateCollectionCode(
+  db: Db,
+  input: unknown,
+  now: number,
+  actor: Staff,
+) {
+  check(
+    actor.active && (actor.role === "admin" || actor.role === "cashier"),
+    "Cashier or administrator access required.",
+    403,
+  );
+  const { id: reference } = v.getId.parse(input);
+  const order = await db.tx(async (t) => {
+    const id = await checkoutId(t, reference);
+    const current = await t.get<Order>("orders/" + id);
+    check(current, "Order not found.", 404);
+    check(current.payment === "Paid", "Order must be paid to regenerate a collection code.", 409);
+    check(
+      current.stage !== "Completed" && current.stage !== "Cancelled",
+      "Completed or cancelled orders cannot regenerate a collection code.",
+      409,
+    );
+    const updated: Order = { ...current, updated: now };
+    await issueCollectionCodeTx(t, updated, now, actor, true);
+    record(t, updated, actor.email, "Collection code regenerated");
+    return updated;
+  });
+  void sendCollectionCodeNotification(db, order, now).catch(() => undefined);
+  return { ok: true, id: order.id, orderId: order.orderId, collection: order.collection };
+}
+
+export async function backfillCollectionCodes(
+  db: Db,
+  now: number,
+  actor: Staff,
+) {
+  check(actor.active && actor.role === "admin", "Administrator access required.", 403);
+  const orders = await db.list<Order>("orders");
+  const eligible = orders.filter(
+    (o) =>
+      o.payment === "Paid" &&
+      o.stage !== "Completed" &&
+      o.stage !== "Cancelled",
+  );
+  let updatedCount = 0;
+  for (const o of eligible) {
+    const hadCode = /^[0-9]{8}$/.test(o.collection || "");
+    await ensureOrderCollectionCode(db, o, now);
+    if (!hadCode) updatedCount++;
+  }
+  return { checked: eligible.length, updatedCount };
 }

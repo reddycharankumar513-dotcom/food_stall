@@ -439,6 +439,9 @@ try {
   await store.getByText("Order ID", { exact: true }).waitFor();
   const id = await store.locator(".receipt h3").innerText();
   const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
+  // Refreshing customer page preserves active receipt, collection code and QR
+  await store.reload();
+  await store.locator(".receipt").getByText(code).waitFor();
   const collectionQR = await store.locator(".receipt .qr").screenshot();
   assert.equal(id, "LP0001");
   const ticket = kitchen.locator("article").filter({ hasText: id });
