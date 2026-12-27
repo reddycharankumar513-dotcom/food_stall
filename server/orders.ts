@@ -15,7 +15,7 @@ import {
   unit,
 } from "../src/model.js";
 import type { Tx, Db, Read } from "./store.js";
-import { gatewayEnabled } from "./paymentConfig.js";
+import { gatewayEnabled, razorpayConfig } from "./paymentConfig.js";
 import { resolveProductId } from "./menu.js";
 import * as v from "./validation.js";
 
@@ -69,6 +69,8 @@ export function record(t: Tx, o: Order, actor: string, event: string) {
   t.put("payments/" + o.id, {
     order: o.id,
     ...(o.orderId && { orderId: o.orderId }),
+    ...(o.mode && { mode: o.mode }),
+    ...(o.isTest !== undefined && { isTest: o.isTest }),
     ...(o.razorpayOrderId && { razorpayOrderId: o.razorpayOrderId }),
     ...(o.razorpayPaymentId && { razorpayPaymentId: o.razorpayPaymentId }),
     customerId: o.mobile || o.id,
@@ -336,6 +338,9 @@ export async function place(
       if (b.proof) t.put("proofs/" + id, { image: b.proof });
     }
     const expires = b.method === "cash" ? now + 1800000 : 0;
+    const rzpCfg = b.method === "online" ? razorpayConfig() : undefined;
+    const isTestOrder =
+      b.method === "online" && rzpCfg?.mode === "test" ? true : undefined;
     const o: Order = {
       id,
       name: b.name,
@@ -345,6 +350,12 @@ export async function place(
       total: h.total,
       lines: h.lines,
       method: b.method,
+      ...(b.method === "online" &&
+        rzpCfg &&
+        (rzpCfg.mode === "test" || rzpCfg.mode === "live") && {
+          mode: rzpCfg.mode,
+        }),
+      ...(isTestOrder && { isTest: true }),
       proof: upi && !!b.proof,
       reference: upi ? b.reference : "",
       stage: "Pending payment",

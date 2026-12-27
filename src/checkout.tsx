@@ -351,6 +351,9 @@ export function Checkout({
                 : "Razorpay and Cash at stall are unavailable for online orders right now."}
             </small>
           )}
+          {!walkIn && s.onlineUnavailableReason && (
+            <small className="low">{s.onlineUnavailableReason}</small>
+          )}
         </fieldset>
         {method === "upi" && s.upi && (
           <div className="stack soft">

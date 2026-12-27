@@ -599,8 +599,22 @@ try {
   await click(admin, "Reports");
   await admin
     .locator(".metrics")
-    .getByText("₹145.50", { exact: true })
+    .getByText("₹76.50", { exact: true })
     .waitFor();
+  await admin
+    .locator(".metrics")
+    .getByText("1 (₹69)", { exact: true })
+    .waitFor();
+  for (const [policyPath, heading] of [
+    ["/privacy", "Privacy Policy"],
+    ["/terms", "Terms & Conditions"],
+    ["/refunds", "Cancellation & Refund Policy"],
+    ["/shipping", "Pickup & Delivery Policy"],
+    ["/contact", "Contact Us"],
+  ]) {
+    await store.goto("http://127.0.0.1:5187" + policyPath);
+    await store.getByRole("heading", { name: heading }).waitFor();
+  }
   await click(admin, "Website settings");
   await admin.locator(".qr").waitFor();
   await checkStall(admin.locator(".qr"));

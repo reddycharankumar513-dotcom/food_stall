@@ -606,6 +606,11 @@ export default function Store() {
         <button type="button" className="link" onClick={() => open("stall")}>
           Stall Info
         </button>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms</a>
+        <a href="/refunds">Refunds</a>
+        <a href="/shipping">Pickup Policy</a>
+        <a href="/contact">Contact</a>
         <a href="/admin">Staff sign in</a>
         <a href="/kitchen">Kitchen</a>
       </StallFooter>

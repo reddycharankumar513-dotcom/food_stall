@@ -121,18 +121,25 @@ export default function Reports({ data, page, refresh }: PanelProps) {
   const rows = series(data.orders, data.expenses, from, to, group);
 
   const today = dateIST(Date.now());
-  const todayRevenue = data.orders
+  const realOrders = data.orders.filter(
+    (o) => !o.isTest && o.mode !== "test",
+  );
+  const testOrders = data.orders.filter(
+    (o) => o.isTest || o.mode === "test",
+  );
+  const paidTestOrders = testOrders.filter((o) => o.payment === "Paid");
+  const todayRevenue = realOrders
     .filter(
       (o) => o.payment === "Paid" && dateIST(o.paidAt || o.created) === today,
     )
     .reduce((sum, o) => sum + o.total, 0);
-  const paidOrders = data.orders.filter(
+  const paidOrders = realOrders.filter(
     (o) =>
       o.payment === "Paid" &&
       (o.paidAt || o.created) >= from &&
       (o.paidAt || o.created) < to,
   );
-  const failedCount = data.orders.filter(
+  const failedCount = realOrders.filter(
     (o) =>
       o.payment === "Failed" && o.created >= from && o.created < to,
   ).length;
@@ -189,6 +196,11 @@ export default function Reports({ data, page, refresh }: PanelProps) {
     Cash: money(s.income.cash),
     "UPI QR": money(s.income.upi),
     "Razorpay Online": money(s.income.online),
+    "Test transactions (isolated)":
+      paidTestOrders.length +
+      " (" +
+      money(paidTestOrders.reduce((sum, o) => sum + o.total, 0)) +
+      ")",
     "Best seller": s.top[0]?.[0] || "—",
   });
 
@@ -517,7 +529,12 @@ export default function Reports({ data, page, refresh }: PanelProps) {
                 <tbody>
                   {filteredTx.map((o) => (
                     <tr key={o.id}>
-                      <td className="p-2">{receiptNumber(o)}</td>
+                      <td className="p-2">
+                        {receiptNumber(o)}{" "}
+                        {(o.isTest || o.mode === "test") && (
+                          <small className="low">[TEST]</small>
+                        )}
+                      </td>
                       <td className="p-2">{o.name}</td>
                       <td className="p-2">
                         {o.paymentMethod ? o.paymentMethod.toUpperCase() : methods[o.method]}

@@ -146,6 +146,7 @@ export type Config = {
   cash: boolean;
   upi: boolean;
   online: boolean;
+  onlineUnavailableReason?: string;
   pickupRequired: boolean;
 };
 export type Catalog = {
@@ -191,6 +192,8 @@ export type Order = {
   walkIn: boolean;
   gateway?: string;
   gatewayUrl?: string;
+  mode?: "test" | "live";
+  isTest?: boolean;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   paymentMethod?: string;
@@ -206,6 +209,8 @@ export type Order = {
 export type PaymentRecord = {
   order: string;
   orderId?: string;
+  mode?: "test" | "live";
+  isTest?: boolean;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   customerId?: string;
@@ -234,6 +239,8 @@ export type PaymentRecord = {
 export type TransactionRecord = {
   id: string;
   orderId: string;
+  mode?: "test" | "live";
+  isTest?: boolean;
   orderNumber?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
@@ -278,6 +285,8 @@ export type RevenueSummary = {
   currency: string;
   totalRevenue: number;
   todayRevenue: number;
+  testTransactions: number;
+  testRevenue: number;
   successfulTransactions: number;
   failedTransactions: number;
   pendingPayments: number;
@@ -339,9 +348,34 @@ export type Entry = {
   detail: string;
   created: number;
 };
+export type GatewayDiagnostic = {
+  provider: string;
+  mode: "test" | "live" | "unconfigured";
+  requestedMode: string;
+  currency: string;
+  keyIdPrefix: string;
+  configured: boolean;
+  webhookConfigured: boolean;
+  testConfigured: boolean;
+  liveConfigured: boolean;
+  apiReachable: boolean;
+  authStatus:
+    | "authenticated"
+    | "authenticated_access_denied"
+    | "invalid_credentials"
+    | "unconfigured";
+  httpStatus?: number;
+  errorCode?: string;
+  source?: string;
+  step?: string;
+  reason?: string;
+  error?: string;
+  checkedAt: number;
+};
 export type Board = Catalog & {
   razorpayConfigured: boolean;
   razorpayMode?: "test" | "live" | "unconfigured";
+  gatewayDiagnostic?: GatewayDiagnostic;
   ownerLogin?: boolean;
   me: Staff;
   staff: Staff[];

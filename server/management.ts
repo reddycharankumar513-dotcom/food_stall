@@ -23,6 +23,7 @@ import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
 import { defaultItemDescription, resolveProductId } from "./menu.js";
 import { gatewayEnabled, razorpayConfig } from "./paymentConfig.js";
+import { probeGatewayDiagnostic, type RazorpayTransport } from "./razorpay.js";
 import { ownerId } from "./owner.js";
 
 // Keep catalog snapshots small. Payment screenshots never use this public path.
@@ -33,7 +34,11 @@ function photo(t: Tx, value: string) {
   return "/api/stall?photo=" + id;
 }
 
-export async function catalog(store: Db, staff = false): Promise<Catalog> {
+export async function catalog(
+  store: Db,
+  staff = false,
+  transport?: RazorpayTransport,
+): Promise<Catalog> {
   const db = store.catalogRead ? await store.catalogRead() : store;
   const [config, food, addons, cats] = await Promise.all([
     readConfig(db),
@@ -41,6 +46,19 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
     db.list<Item>("addons"),
     db.list<{ name: string; position: number }>("categories"),
   ]);
+  const rzp = razorpayConfig();
+  let onlineActive = config.online && gatewayEnabled(store);
+  let onlineUnavailableReason = "";
+  if (onlineActive && !staff && rzp.mode === "live") {
+    const diag = await probeGatewayDiagnostic(Date.now(), transport);
+    if (!diag.apiReachable) {
+      onlineActive = false;
+      onlineUnavailableReason =
+        diag.authStatus === "authenticated_access_denied"
+          ? "Online Razorpay payments are temporarily unavailable while merchant account verification completes. Please choose Cash at stall."
+          : "Online payment is temporarily unavailable. Please choose Cash at stall.";
+    }
+  }
   const items = food
     .concat(addons)
     .filter((i) => menuCategory(i.category) && (staff || i.enabled))
@@ -56,7 +74,8 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
     config: {
       ...config,
       offlineOpen: config.offlineOpen ?? true,
-      online: config.online && gatewayEnabled(store),
+      online: onlineActive,
+      ...(onlineUnavailableReason && { onlineUnavailableReason }),
     },
     categories: cats
       .sort((a, b) => a.position - b.position)
@@ -69,7 +88,12 @@ export async function catalog(store: Db, staff = false): Promise<Catalog> {
     demo: store.demo,
   };
 }
-export async function board(db: Db, me: Staff, kitchen = false) {
+export async function board(
+  db: Db,
+  me: Staff,
+  kitchen = false,
+  transport?: RazorpayTransport,
+) {
   const orders = (
     kitchen || me.role === "kitchen"
       ? (
@@ -99,9 +123,9 @@ export async function board(db: Db, me: Staff, kitchen = false) {
         })),
     };
   const admin = me.role === "admin";
-  const [data, payments, refunds, settlements, expenses, logs, staff, partners, partnerEntries] =
+  const [data, payments, refunds, settlements, expenses, logs, staff, partners, partnerEntries, gatewayDiagnostic] =
     await Promise.all([
-      catalog(db, true),
+      catalog(db, true, transport),
       admin ? db.list<import("../src/model.js").PaymentRecord>("payments") : [],
       admin ? db.list<import("../src/model.js").RefundRecord>("refunds") : [],
       admin ? db.list<import("../src/model.js").SettlementRecord>("settlements") : [],
@@ -110,12 +134,14 @@ export async function board(db: Db, me: Staff, kitchen = false) {
       admin ? db.list<Staff>("users") : [],
       admin ? db.list<Partner>("partners") : [],
       admin ? db.list<PartnerEntry>("partner_entries") : [],
+      admin ? probeGatewayDiagnostic(Date.now(), transport) : undefined,
     ]);
   const rzp = razorpayConfig();
   return {
     ...data,
     razorpayConfigured: gatewayEnabled(db),
     razorpayMode: rzp.mode,
+    ...(gatewayDiagnostic && { gatewayDiagnostic }),
     ownerLogin: !!db.ownerLogin && !db.demo && me.id === ownerId,
     me,
     orders,

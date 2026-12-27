@@ -16,7 +16,10 @@ import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
 import { groupDishes, hasVegPair, itemLabel, type Item } from "../src/model.js";
 import {
+  clearGatewayProbeCache,
   createRazorpayOrder,
+  getAdminPaymentDiagnostics,
+  getAdminRevenue,
   handleRazorpayWebhook,
   healthCheck,
   issueRefund,
@@ -1047,4 +1050,86 @@ test("healthCheck and config detect identical key/secret and distinguish Access 
   };
   const authFailHealth = await healthCheck(db, now, authFailTransport);
   assert.equal(authFailHealth.gateway.authStatus, "invalid_credentials");
+});
+
+test("separate Test/Live modes, graceful live disabling on Access Denied, and test-transaction revenue isolation", async (t) => {
+  const db = await setup();
+  const prev = process.env;
+  clearGatewayProbeCache();
+  process.env = {
+    ...prev,
+    RAZORPAY_MODE: "live",
+    RAZORPAY_LIVE_KEY_ID: "rzp_live_livekey123",
+    RAZORPAY_LIVE_KEY_SECRET: "live_secret_123456",
+    RAZORPAY_TEST_KEY_ID: "rzp_test_testkey123",
+    RAZORPAY_TEST_KEY_SECRET: "test_secret_123456",
+    PAYMENT_CURRENCY: "INR",
+    PAYMENT_PROVIDER: "razorpay",
+  };
+  t.after(() => {
+    clearGatewayProbeCache();
+    process.env = prev;
+  });
+
+  await manage(db, admin, "enableRazorpay", {}, now, async () => "");
+  const deniedTransport: RazorpayTransport = {
+    ...mockTransport({}),
+    async checkConnectivity() {
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: "BAD_REQUEST_ERROR",
+        description: "Access Denied",
+        source: "gateway",
+        step: "NA",
+        reason: "NA",
+        error: "Access Denied",
+      };
+    },
+  };
+
+  // When live merchant access is denied, public catalog gracefully disables online checkout
+  const publicCatalog = await catalog(db, false, deniedTransport);
+  assert.equal(publicCatalog.config.online, false);
+  assert.match(publicCatalog.config.onlineUnavailableReason || "", /temporarily unavailable/i);
+  assert.equal(publicCatalog.config.cash, true);
+
+  // Admin diagnostics reports exact Razorpay gateway fields and restricts non-admins
+  await assert.rejects(getAdminPaymentDiagnostics(cashier, now, deniedTransport), /Administrator/);
+  const diag = await getAdminPaymentDiagnostics(admin, now, deniedTransport);
+  assert.equal(diag.mode, "live");
+  assert.equal(diag.authStatus, "authenticated_access_denied");
+  assert.equal(diag.httpStatus, 400);
+  assert.equal(diag.source, "gateway");
+
+  // Switching to Test Mode isolates test transactions from real production revenue
+  clearGatewayProbeCache();
+  process.env.RAZORPAY_MODE = "test";
+  const h = await reserve(db, basket(), now);
+  const o = await place(db, onlineCheckout(h.id), now);
+  assert.equal(o.isTest, true);
+  assert.equal(o.mode, "test");
+
+  const tTransport = mockTransport({ amount: 6900, currency: "INR", paymentStatus: "captured" });
+  await createRazorpayOrder(db, { id: o.id, key: h.id }, now, undefined, tTransport);
+  const sig = signCheckoutPayload("order_rzp_mock1", "pay_rzp_mock1", "test_secret_123456");
+  const paid = await verifyRazorpayPayment(
+    db,
+    {
+      id: o.id,
+      key: h.id,
+      razorpay_order_id: "order_rzp_mock1",
+      razorpay_payment_id: "pay_rzp_mock1",
+      razorpay_signature: sig,
+    },
+    now,
+    undefined,
+    tTransport,
+  );
+  assert.equal(paid.isTest, true);
+  const rev = await getAdminRevenue(db, now, admin);
+  assert.equal(rev.totalRevenue, 0);
+  assert.equal(rev.successfulTransactions, 0);
+  assert.equal(rev.testTransactions, 1);
+  assert.equal(rev.testRevenue, 6900);
 });

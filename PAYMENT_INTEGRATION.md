@@ -29,10 +29,20 @@ This project (**LIVE PAROTTA · Food Hub**) integrates the official `razorpay` N
     - `GET /api/payments/receipt/:paymentId` — Structured receipt lookup.
     - `POST /api/payments/refund` — Admin-only refund initiation via Razorpay Refunds API (`rzp.payments.refund`) + stock/order update.
     - `GET /api/admin/payments` — Admin transaction, refund, and payment audit logs.
-    - `GET /api/admin/revenue` — Verified financial summary (total, today IST, refunds, gateway fees & tax, net revenue, payment method breakdown, daily/weekly/monthly series).
+    - `GET /api/admin/revenue` — Verified financial summary (excludes `isTest` / Test Mode transactions from real revenue and reports `testTransactions` / `testRevenue` separately).
+    - `GET /api/admin/payment-diagnostics` — Admin-only diagnostic probe returning `authStatus`, `mode`, `httpStatus`, `errorCode`, `source`, `step`, `reason`, and webhook readiness without revealing secrets.
     - `GET /api/admin/settlements?sync=1` — Settlement history and optional Razorpay settlement sync.
     - `POST /api/admin/payments/reconcile` — Admin-only manual reconciliation + settlement sync.
     - `GET /api/health` — Reports PostgreSQL/store connectivity and Razorpay gateway configuration/API reachability.
+
+## Business Policy Pages (Razorpay Compliance)
+
+Accessible on the storefront and footer:
+- `/privacy` — Privacy Policy
+- `/terms` — Terms & Conditions
+- `/refunds` — Cancellation & Refund Policy
+- `/shipping` — Pickup & Delivery Policy
+- `/contact` — Contact Us
 
 ## Database Collections (`live_paroto.documents` / Document Store)
 

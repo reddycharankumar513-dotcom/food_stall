@@ -444,7 +444,8 @@ export default function Operations({ data, page, refresh }: PanelProps) {
               <>
                 <div className="row">
                   <b>
-                    {money(o.total)} · {methods[o.method]}
+                    {money(o.total)} · {methods[o.method]}{" "}
+                    {(o.isTest || o.mode === "test") && "[TEST]"}
                   </b>
                   <strong>
                     {o.payment === "Paid" && o.paidAt

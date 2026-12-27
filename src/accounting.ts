@@ -10,8 +10,9 @@ export function summary(
   to = Infinity,
 ) {
   const inside = (n: number) => n > 0 && n >= from && n < to;
-  const placed = orders.filter((o) => inside(o.created));
-  const paid = orders.filter((o) => inside(o.paidAt));
+  const realOrders = orders.filter((o) => !o.isTest && o.mode !== "test");
+  const placed = realOrders.filter((o) => inside(o.created));
+  const paid = realOrders.filter((o) => inside(o.paidAt));
   const verified = paid.reduce((n, o) => n + o.total, 0);
   const refunds = orders.reduce(
     (n, o) => n + (inside(o.refundedAt) ? o.total : 0),
@@ -85,10 +86,12 @@ export function series(
     row[field] = Math.round(row[field] * 100 + value) / 100;
     map.set(period, row);
   }
-  orders.forEach((o) => {
-    add(o.paidAt, "Sales", o.total);
-    add(o.refundedAt, "Refunds", o.total);
-  });
+  orders
+    .filter((o) => !o.isTest && o.mode !== "test")
+    .forEach((o) => {
+      add(o.paidAt, "Sales", o.total);
+      add(o.refundedAt, "Refunds", o.total);
+    });
   expenses.forEach((e) => add(e.created, "Expenses", e.amount));
   return Array.from(map.values()).sort((a, b) =>
     a.period.localeCompare(b.period),

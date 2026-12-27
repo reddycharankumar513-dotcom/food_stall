@@ -3,6 +3,7 @@ import Razorpay from "razorpay";
 import {
   dateIST,
   receiptNumber,
+  type GatewayDiagnostic,
   type Order,
   type PaymentRecord,
   type RefundRecord,
@@ -93,7 +94,16 @@ export type RazorpayTransport = {
     params: { amount?: number; notes?: Record<string, string>; receipt?: string },
   ) => Promise<RazorpayRefundEntity>;
   fetchSettlements: (count?: number) => Promise<RazorpaySettlementEntity[]>;
-  checkConnectivity: () => Promise<{ ok: boolean; error?: string; statusCode?: number }>;
+  checkConnectivity: () => Promise<{
+    ok: boolean;
+    statusCode?: number;
+    errorCode?: string;
+    description?: string;
+    source?: string;
+    step?: string;
+    reason?: string;
+    error?: string;
+  }>;
 };
 
 function sdkClient() {
@@ -226,18 +236,133 @@ const sdkTransport: RazorpayTransport = {
   },
   async checkConnectivity() {
     try {
-      await sdkClient().orders.all({ count: 1 });
-      return { ok: true };
-    } catch (err) {
-      const e = err as { statusCode?: number; error?: { code?: string; description?: string }; message?: string };
+      const { keyId, keySecret } = assertRazorpayEnv();
+      const res = await fetch("https://api.razorpay.com/v1/orders?count=1", {
+        headers: {
+          Authorization:
+            "Basic " + Buffer.from(`${keyId}:${keySecret}`).toString("base64"),
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) return { ok: true, statusCode: res.status };
+      const text = await res.text();
+      let json: {
+        error?: {
+          code?: string;
+          description?: string;
+          source?: string;
+          step?: string;
+          reason?: string;
+        };
+      } = {};
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // non-JSON response
+      }
+      const errObj = json.error || {};
+      const desc = errObj.description || `HTTP ${res.status}`;
       return {
         ok: false,
-        statusCode: e?.statusCode,
-        error: e?.error?.description || e?.message || "Connection failed",
+        statusCode: res.status,
+        errorCode: errObj.code,
+        description: desc,
+        source: errObj.source,
+        step: errObj.step,
+        reason: errObj.reason,
+        error: desc,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Connection failed";
+      return {
+        ok: false,
+        statusCode: 502,
+        error: message,
       };
     }
   },
 };
+
+let probeCache: { key: string; at: number; value: GatewayDiagnostic } | undefined;
+export const clearGatewayProbeCache = () => {
+  probeCache = undefined;
+};
+
+export async function probeGatewayDiagnostic(
+  now = Date.now(),
+  transport: RazorpayTransport = sdkTransport,
+  forceFresh = false,
+): Promise<GatewayDiagnostic> {
+  const cfg = razorpayConfig();
+  const cacheKey = `${cfg.mode}:${cfg.keyId}:${cfg.keyFormatValid}`;
+  if (
+    !forceFresh &&
+    probeCache &&
+    probeCache.key === cacheKey &&
+    now - probeCache.at < 60_000
+  ) {
+    return probeCache.value;
+  }
+
+  let apiReachable = false;
+  let httpStatus: number | undefined;
+  let errorCode: string | undefined;
+  let source: string | undefined;
+  let step: string | undefined;
+  let reason: string | undefined;
+  let errorMsg =
+    cfg.keyId && cfg.keyId === cfg.keySecret
+      ? "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must not be identical."
+      : cfg.modeMismatch
+        ? `RAZORPAY_MODE (${cfg.requestedMode}) does not match key prefix.`
+        : cfg.keyFormatValid
+          ? ""
+          : "Razorpay keys missing or malformed.";
+  let authStatus: GatewayDiagnostic["authStatus"] = "unconfigured";
+
+  if (cfg.keyFormatValid) {
+    const res = await transport.checkConnectivity();
+    apiReachable = res.ok;
+    httpStatus = res.statusCode;
+    errorCode = res.errorCode;
+    source = res.source;
+    step = res.step;
+    reason = res.reason;
+    if (res.ok) {
+      authStatus = "authenticated";
+    } else {
+      errorMsg = res.description || res.error || "Razorpay check failed.";
+      if (res.statusCode === 400 && errorMsg === "Access Denied") {
+        authStatus = "authenticated_access_denied";
+      } else {
+        authStatus = "invalid_credentials";
+      }
+    }
+  }
+
+  const diag: GatewayDiagnostic = {
+    provider: cfg.provider,
+    mode: cfg.mode,
+    requestedMode: cfg.requestedMode,
+    currency: cfg.currency,
+    keyIdPrefix: cfg.keyId ? `${cfg.keyId.slice(0, 12)}...` : "",
+    configured: cfg.keyFormatValid,
+    webhookConfigured: cfg.webhookConfigured,
+    testConfigured: cfg.testConfigured,
+    liveConfigured: cfg.liveConfigured,
+    apiReachable,
+    authStatus,
+    ...(httpStatus !== undefined && { httpStatus }),
+    ...(errorCode && { errorCode }),
+    ...(source && { source }),
+    ...(step && { step }),
+    ...(reason && { reason }),
+    ...(errorMsg && { error: errorMsg }),
+    checkedAt: now,
+  };
+  probeCache = { key: cacheKey, at: now, value: diag };
+  return diag;
+}
 
 export const signCheckoutPayload = (orderId: string, paymentId: string, secret: string) =>
   createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
@@ -349,6 +474,19 @@ export async function createRazorpayOrder(
 
   check(order.total >= 100 && Number.isInteger(order.total), "Invalid order amount.", 400);
 
+  if (cfg.mode === "live") {
+    const diag = await probeGatewayDiagnostic(now, transport);
+    if (!diag.apiReachable) {
+      throw new Problem(
+        diag.authStatus === "authenticated_access_denied"
+          ? "Live Razorpay checkout is temporarily paused while merchant account API access is restricted (Access Denied). Please pay using Cash at stall."
+          : `Razorpay gateway unavailable (${diag.error || "check configuration"}).`,
+        503,
+      );
+    }
+  }
+
+  const isTest = cfg.mode === "test";
   const createdOrder = await transport.createOrder({
     amount: order.total,
     currency: cfg.currency,
@@ -357,6 +495,7 @@ export async function createRazorpayOrder(
       internalOrderId: order.id,
       stall: "Live Parotta",
       customerName: order.name.slice(0, 60),
+      mode: cfg.mode,
     },
   });
 
@@ -368,6 +507,8 @@ export async function createRazorpayOrder(
     const updated: Order = {
       ...fresh,
       gateway: "Razorpay",
+      mode: isTest ? "test" : "live",
+      ...(isTest && { isTest: true }),
       razorpayOrderId: createdOrder.id,
       reference: createdOrder.id,
       updated: now,
@@ -377,6 +518,8 @@ export async function createRazorpayOrder(
     t.put("payments/" + id, {
       order: id,
       orderId: updated.orderId,
+      mode: updated.mode,
+      ...(isTest && { isTest: true }),
       razorpayOrderId: createdOrder.id,
       customerId: updated.mobile || id,
       customerName: updated.name,
@@ -398,6 +541,8 @@ export async function createRazorpayOrder(
     putTransaction(t, {
       id: "ord_" + createdOrder.id,
       orderId: id,
+      mode: updated.mode,
+      ...(isTest && { isTest: true }),
       razorpayOrderId: createdOrder.id,
       type: "order_created",
       method: "razorpay",
@@ -485,6 +630,8 @@ async function applyCapturedPayment(
     putTransaction(t, {
       id: "cap_" + payment.id,
       orderId: order.id,
+      ...(order.mode && { mode: order.mode }),
+      ...(order.isTest && { isTest: true }),
       orderNumber: confirmed.orderId,
       razorpayOrderId: payment.order_id || order.razorpayOrderId,
       razorpayPaymentId: payment.id,
@@ -1124,10 +1271,13 @@ export async function getAdminRevenue(db: Db, now: number, actor: Staff): Promis
     db.list<SettlementRecord>("settlements"),
   ]);
   const today = dateIST(now);
-  const paid = orders.filter((o) => o.payment === "Paid");
-  const refunded = orders.filter((o) => o.payment === "Refunded");
-  const failed = orders.filter((o) => o.payment === "Failed");
-  const pending = orders.filter(
+  const realOrders = orders.filter((o) => !o.isTest && o.mode !== "test");
+  const testOrders = orders.filter((o) => o.isTest || o.mode === "test");
+  const paidTest = testOrders.filter((o) => o.payment === "Paid");
+  const paid = realOrders.filter((o) => o.payment === "Paid");
+  const refunded = realOrders.filter((o) => o.payment === "Refunded");
+  const failed = realOrders.filter((o) => o.payment === "Failed");
+  const pending = realOrders.filter(
     (o) => o.payment === "Pending" || o.payment === "Under verification",
   );
 
@@ -1185,6 +1335,8 @@ export async function getAdminRevenue(db: Db, now: number, actor: Staff): Promis
     currency: "INR",
     totalRevenue,
     todayRevenue,
+    testTransactions: paidTest.length,
+    testRevenue: paidTest.reduce((s, o) => s + o.total, 0),
     successfulTransactions: paid.length,
     failedTransactions: failed.length,
     pendingPayments: pending.length,
@@ -1237,12 +1389,20 @@ export async function getAdminSettlements(
   };
 }
 
+export async function getAdminPaymentDiagnostics(
+  actor: Staff,
+  now = Date.now(),
+  transport: RazorpayTransport = sdkTransport,
+) {
+  check(actor.active && actor.role === "admin", "Administrator access required.", 403);
+  return probeGatewayDiagnostic(now, transport, true);
+}
+
 export async function healthCheck(
   db: Db,
   now: number,
   transport: RazorpayTransport = sdkTransport,
 ) {
-  const cfg = razorpayConfig();
   let dbOk = false;
   let dbError = "";
   try {
@@ -1252,35 +1412,7 @@ export async function healthCheck(
     dbError = err instanceof Error ? err.message : "Database unavailable.";
   }
 
-  let gatewayApiOk = false;
-  let gatewayError =
-    cfg.keyId && cfg.keyId === cfg.keySecret
-      ? "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must not be identical."
-      : cfg.keyFormatValid
-        ? ""
-        : "Razorpay keys missing or malformed.";
-  let authStatus:
-    | "authenticated"
-    | "authenticated_access_denied"
-    | "invalid_credentials"
-    | "unconfigured" = "unconfigured";
-
-  if (cfg.keyFormatValid) {
-    const res = await transport.checkConnectivity();
-    gatewayApiOk = res.ok;
-    if (res.ok) {
-      authStatus = "authenticated";
-    } else {
-      gatewayError = res.error || "Razorpay check failed.";
-      if (res.statusCode === 400 && gatewayError === "Access Denied") {
-        authStatus = "authenticated_access_denied";
-      } else if (res.statusCode === 401) {
-        authStatus = "invalid_credentials";
-      } else {
-        authStatus = "invalid_credentials";
-      }
-    }
-  }
+  const gateway = await probeGatewayDiagnostic(now, transport, true);
 
   return {
     ok: dbOk,
@@ -1289,16 +1421,6 @@ export async function healthCheck(
       ok: dbOk,
       ...(dbError && { error: dbError }),
     },
-    gateway: {
-      provider: cfg.provider,
-      mode: cfg.mode,
-      currency: cfg.currency,
-      keyIdPrefix: cfg.keyId ? `${cfg.keyId.slice(0, 12)}...` : "",
-      configured: cfg.keyFormatValid,
-      webhookConfigured: cfg.webhookConfigured,
-      apiReachable: gatewayApiOk,
-      authStatus,
-      ...(gatewayError && { error: gatewayError }),
-    },
+    gateway,
   };
 }

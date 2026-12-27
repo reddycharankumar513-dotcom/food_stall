@@ -288,9 +288,14 @@ test("Complete Razorpay REST lifecycle: create-order, verify, receipt, status, h
   const revRes = await fetch(base + "/api/admin/revenue");
   assert.equal(revRes.status, 200);
   const revBody = await revRes.json();
-  assert.equal(revBody.totalRevenue, 6900);
-  assert.equal(revBody.gatewayFees, 140);
-  assert.equal(revBody.gatewayTax, 25);
+  // Because this run used rzp_test_httpkey123, revenue is strictly isolated under testRevenue
+  assert.equal(revBody.totalRevenue, 0);
+  assert.equal(revBody.testTransactions, 1);
+  assert.equal(revBody.testRevenue, 6900);
+
+  const diagRes = await fetch(base + "/api/admin/payment-diagnostics");
+  assert.equal(diagRes.status, 200);
+  assert.equal((await diagRes.json()).authStatus, "authenticated");
 
   const setlRes = await fetch(base + "/api/admin/settlements?sync=1");
   assert.equal(setlRes.status, 200);

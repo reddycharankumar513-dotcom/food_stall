@@ -19,6 +19,7 @@ import {
 } from "./orders.js";
 import {
   createRazorpayOrder,
+  getAdminPaymentDiagnostics,
   getAdminPayments,
   getAdminRevenue,
   getAdminSettlements,
@@ -155,7 +156,7 @@ async function handle(
     await expire(db, now);
   switch (action) {
     case "catalog":
-      return catalog(db);
+      return catalog(db, false, transport);
     case "reserve":
       return reserve(db, input, now);
     case "counterReserve":
@@ -191,7 +192,7 @@ async function handle(
   }
   const me = await getStaff(db, req);
   if (action === "board")
-    return board(db, me, !!(input as { kitchen?: boolean }).kitchen);
+    return board(db, me, !!(input as { kitchen?: boolean }).kitchen, transport);
   if (action === "change") {
     const parsed = v.change.parse(input);
     if (parsed.op === "refund") {
@@ -432,6 +433,12 @@ export function api(
         const me = await getStaff(db, req);
         const sync = url.searchParams.get("sync") === "1";
         res.end(JSON.stringify(await getAdminSettlements(db, me, sync, transport)));
+        return;
+      }
+      if (req.method === "GET" && routePath === "/api/admin/payment-diagnostics") {
+        const db = await database();
+        const me = await getStaff(db, req);
+        res.end(JSON.stringify(await getAdminPaymentDiagnostics(me, now, transport)));
         return;
       }
 
