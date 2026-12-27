@@ -18,6 +18,7 @@ import { groupDishes, hasVegPair, itemLabel, type Item } from "../src/model.js";
 import {
   createRazorpayOrder,
   handleRazorpayWebhook,
+  healthCheck,
   issueRefund,
   reconcilePayments,
   signCheckoutPayload,
@@ -1007,4 +1008,43 @@ test("Razorpay reconciliation & webhook recover missed browser closes and preven
   const rec = await reconcilePayments(db, { orderId: o.id }, now, admin, transport);
   assert.equal(rec.settlementsSynced, 1);
   assert.equal((await db.list("order_ids")).length, 1);
+});
+
+test("healthCheck and config detect identical key/secret and distinguish Access Denied vs invalid credentials", async (t) => {
+  const db = await setup();
+  const prev = process.env;
+  process.env = {
+    ...prev,
+    RAZORPAY_KEY_ID: "rzp_live_samekey123",
+    RAZORPAY_KEY_SECRET: "rzp_live_samekey123",
+    PAYMENT_CURRENCY: "INR",
+    PAYMENT_PROVIDER: "razorpay",
+  };
+  t.after(() => {
+    process.env = prev;
+  });
+  const identicalHealth = await healthCheck(db, now, mockTransport({}));
+  assert.equal(identicalHealth.gateway.configured, false);
+  assert.equal(identicalHealth.gateway.authStatus, "unconfigured");
+  assert.match(identicalHealth.gateway.error || "", /must not be identical/);
+
+  process.env.RAZORPAY_KEY_SECRET = "valid_distinct_secret_123";
+  const deniedTransport = {
+    ...mockTransport({}),
+    async checkConnectivity() {
+      return { ok: false, statusCode: 400, error: "Access Denied" };
+    },
+  };
+  const deniedHealth = await healthCheck(db, now, deniedTransport);
+  assert.equal(deniedHealth.gateway.configured, true);
+  assert.equal(deniedHealth.gateway.authStatus, "authenticated_access_denied");
+
+  const authFailTransport = {
+    ...mockTransport({}),
+    async checkConnectivity() {
+      return { ok: false, statusCode: 401, error: "Authentication failed" };
+    },
+  };
+  const authFailHealth = await healthCheck(db, now, authFailTransport);
+  assert.equal(authFailHealth.gateway.authStatus, "invalid_credentials");
 });

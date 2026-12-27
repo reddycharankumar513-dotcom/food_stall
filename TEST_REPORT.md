@@ -43,8 +43,12 @@ Result: **PASSED** (Chromium headless Playwright against Vite production preview
 - Owner setup, password change, session revocation, enabling Razorpay in Payments dashboard
 - Staff menu CRUD, share management, partner expenses/reimbursements/payouts, and Financial Reports
 
-## 4. Live Razorpay Key Connectivity Check (Read-Only)
+## 4. Live Razorpay Key Connectivity & Root Cause Diagnostic
 
-Read-only check executed against Razorpay API using `orders.all({ count: 1 })` (zero charges):
-- Result: HTTP `400`, `BAD_REQUEST_ERROR: Access Denied` for live key `rzp_live_UGXVEbqot8QIZx`.
-- Action required by merchant: Confirm live API keys & KYC / Dashboard activation for `rzp_live_UGXVEbqot8QIZx` in Razorpay Dashboard (or generate a fresh live key pair) and configure the Webhook URL (`https://food-hub-omega-gold.vercel.app/api/payments/webhook`) with `RAZORPAY_WEBHOOK_SECRET`.
+Read-only Basic Authentication diagnostic executed directly against `https://api.razorpay.com/v1/orders?count=1` and `https://api.razorpay.com/v1/payments?count=1` (zero charges):
+- **With current `RAZORPAY_KEY_ID` (`rzp_live_UGXVE...`) and current `RAZORPAY_KEY_SECRET`:**
+  - HTTP `400`, `{"error":{"code":"BAD_REQUEST_ERROR","description":"Access Denied","metadata":{},"reason":"NA","source":"NA","step":"NA"}}`
+- **With earlier/incorrect secrets (comparison check):**
+  - HTTP `401`, `{"error":{"code":"BAD_REQUEST_ERROR","description":"Authentication failed"}}`
+- **Conclusion:** Basic Authentication passes (`NOT 401`) and both Vercel & local env values have zero whitespace, zero quotes, and distinct `key_id` vs `key_secret`. The exact root cause of `Access Denied` is merchant-side account/API restriction on Razorpay Live Mode (`rzp_live_UGXVEbqot8QIZx`) — complete Razorpay KYC / Payment Gateway live activation, website/URL verification (`https://food-hub-omega-gold.vercel.app/`), and API permissions in Razorpay Dashboard (or configure Test Mode `rzp_test_*` keys for preview/testing).
+

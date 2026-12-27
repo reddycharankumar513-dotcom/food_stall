@@ -110,6 +110,12 @@ function mapGatewayError(err: unknown): Problem {
   const status = typeof e?.statusCode === "number" ? e.statusCode : 502;
   const desc = e?.error?.description || e?.message || "Payment gateway request failed.";
   const code = e?.error?.code ? `${e.error.code}: ` : "";
+  if (desc === "Access Denied" && status === 400) {
+    return new Problem(
+      "Razorpay error (BAD_REQUEST_ERROR: Access Denied) — Key authentication succeeded, but live API access is restricted on this merchant account. Complete KYC/merchant activation, website verification, and API permissions in Razorpay Dashboard, or switch to Test Mode (rzp_test_*) keys.",
+      400,
+    );
+  }
   return new Problem(`Razorpay error (${code}${desc})`, status >= 500 ? 502 : 400);
 }
 
@@ -1247,11 +1253,33 @@ export async function healthCheck(
   }
 
   let gatewayApiOk = false;
-  let gatewayError = cfg.keyFormatValid ? "" : "Razorpay keys missing or malformed.";
+  let gatewayError =
+    cfg.keyId && cfg.keyId === cfg.keySecret
+      ? "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must not be identical."
+      : cfg.keyFormatValid
+        ? ""
+        : "Razorpay keys missing or malformed.";
+  let authStatus:
+    | "authenticated"
+    | "authenticated_access_denied"
+    | "invalid_credentials"
+    | "unconfigured" = "unconfigured";
+
   if (cfg.keyFormatValid) {
     const res = await transport.checkConnectivity();
     gatewayApiOk = res.ok;
-    if (!res.ok) gatewayError = res.error || "Razorpay check failed.";
+    if (res.ok) {
+      authStatus = "authenticated";
+    } else {
+      gatewayError = res.error || "Razorpay check failed.";
+      if (res.statusCode === 400 && gatewayError === "Access Denied") {
+        authStatus = "authenticated_access_denied";
+      } else if (res.statusCode === 401) {
+        authStatus = "invalid_credentials";
+      } else {
+        authStatus = "invalid_credentials";
+      }
+    }
   }
 
   return {
@@ -1265,9 +1293,11 @@ export async function healthCheck(
       provider: cfg.provider,
       mode: cfg.mode,
       currency: cfg.currency,
+      keyIdPrefix: cfg.keyId ? `${cfg.keyId.slice(0, 12)}...` : "",
       configured: cfg.keyFormatValid,
       webhookConfigured: cfg.webhookConfigured,
       apiReachable: gatewayApiOk,
+      authStatus,
       ...(gatewayError && { error: gatewayError }),
     },
   };

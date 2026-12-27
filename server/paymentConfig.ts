@@ -17,7 +17,12 @@ export const razorpayConfig = () => {
     : keyId.startsWith("rzp_test_")
       ? "test"
       : "unconfigured";
-  const keyFormatValid = mode !== "unconfigured" && keySecret.length >= 10;
+  const distinctKeys = !!keyId && !!keySecret && keyId !== keySecret;
+  const keyFormatValid =
+    mode !== "unconfigured" &&
+    /^rzp_(?:test|live)_[A-Za-z0-9]+$/.test(keyId) &&
+    keySecret.length >= 10 &&
+    distinctKeys;
 
   return {
     keyId,
@@ -27,6 +32,7 @@ export const razorpayConfig = () => {
     provider,
     appUrl,
     mode,
+    distinctKeys,
     keyFormatValid,
     webhookConfigured: webhookSecret.length >= 12,
   };
@@ -46,8 +52,13 @@ export const assertRazorpayEnv = () => {
   if (missing.length > 0) {
     throw new Error(`Missing required Razorpay environment variable(s): ${missing.join(", ")}`);
   }
+  if (cfg.keyId === cfg.keySecret) {
+    throw new Error("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must be different values.");
+  }
   if (!cfg.keyFormatValid) {
-    throw new Error("RAZORPAY_KEY_ID must start with rzp_test_ or rzp_live_ and RAZORPAY_KEY_SECRET must be valid.");
+    throw new Error(
+      "RAZORPAY_KEY_ID must match rzp_test_* or rzp_live_* and RAZORPAY_KEY_SECRET must be valid.",
+    );
   }
   return cfg;
 };
