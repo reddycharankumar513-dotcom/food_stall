@@ -5,20 +5,13 @@ import { memory } from "../server/store.js";
 import { seedDemo } from "../server/demo.js";
 import { migrateProductIds, syncMenu } from "../server/menu.js";
 import {
-  backfillCollectionCodes,
   checkoutId,
   expire,
   place,
-  regenerateCollectionCode,
   reserve,
   updateOrder,
   release,
 } from "../server/orders.js";
-import {
-  verifyCollectionHash,
-  type CollectionRecord,
-} from "../server/collection.js";
-import { sendCollectionCodeNotification } from "../server/notifications.js";
 import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
 import { groupDishes, hasVegPair, itemLabel, type Item } from "../src/model.js";
@@ -454,7 +447,7 @@ test("only verified payments issue unique IDs, even with retries and a stale seq
   assert.equal(new Set(paid.map((o) => o.orderId)).size, pending.length);
   for (const [i, o] of paid.entries()) {
     assert.match(o.orderId!, /^LP\d{4}$/);
-    assert.match(o.collection, /^\d{8}$/);
+    assert.equal(o.collection, "");
     assert.equal(await checkoutId(db, o.orderId!), o.id);
     assert.deepEqual(
       await updateOrder(db, { id: o.id, op: "approve" }, now + 1000, admin),
@@ -558,19 +551,38 @@ test("proof stays under review, reference cannot be reused, kitchen cannot appro
     manage(db, chef, "expense", {}, now, async () => ""),
   );
 });
-test("QR pickup needs the right code and accepts only once", async () => {
+test("direct order completion requires Paid + Ready for pickup, records staff & timestamp, and prevents duplicates", async () => {
   const db = await setup();
   const h = await reserve(db, basket(), now, cashier);
   let o = await place(db, checkout(h.id), now, cashier);
-  for (const op of ["approve", "start", "ready"])
-    o = await updateOrder(db, { id: o.id, op }, now, admin);
+  // Cannot complete before paid and ready
   await assert.rejects(() =>
-    updateOrder(db, { id: o.id, op: "complete", code: "123" }, now, chef),
+    updateOrder(db, { id: o.id, op: "complete" }, now, chef),
   );
+  o = await updateOrder(db, { id: o.id, op: "approve" }, now, admin);
+  assert.equal(o.collection, "");
+  await assert.rejects(() =>
+    updateOrder(db, { id: o.id, op: "complete" }, now, chef),
+  );
+  o = await updateOrder(db, { id: o.id, op: "start" }, now, admin);
+  await assert.rejects(() =>
+    updateOrder(db, { id: o.id, op: "complete" }, now, chef),
+  );
+  o = await updateOrder(db, { id: o.id, op: "ready" }, now, admin);
+
   const complete = () =>
-    updateOrder(db, { id: o.id, op: "collect", code: o.collection }, now, chef);
+    updateOrder(db, { id: o.id, op: "complete" }, now + 50, chef);
   const results = await Promise.allSettled([complete(), complete()]);
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const finished = await db.get<typeof o>("orders/" + o.id);
+  assert.equal(finished?.stage, "Completed");
+  assert.equal(finished?.completedAt, now + 50);
+  assert.equal(finished?.completedBy, chef.id);
+  assert.equal(finished?.completedByEmail, chef.email);
+  await assert.rejects(() =>
+    updateOrder(db, { id: o.id, op: "complete" }, now + 60, admin),
+    /already completed/,
+  );
 });
 test("cash expiry and explicit release restore inventory once", async () => {
   const db = await setup();
@@ -1139,114 +1151,4 @@ test("separate Test/Live modes, graceful live disabling on Access Denied, and te
   assert.equal(rev.successfulTransactions, 0);
   assert.equal(rev.testTransactions, 1);
   assert.equal(rev.testRevenue, 6900);
-});
-
-test("collection code security: hashed storage, lockout, regeneration, backfill, single-use, and SMS notification", async (t) => {
-  const db = { ...(await setup()), demo: false };
-  const h = await reserve(db, basket(), now, cashier);
-  let o = await place(db, checkout(h.id), now, cashier);
-
-  // Confirm cash order -> CSPRNG 8-digit code & salted SHA-256 hash stored
-  o = await updateOrder(db, { id: o.id, op: "approve" }, now, cashier);
-  assert.match(o.collection, /^[0-9]{8}$/);
-  const rec = await db.get<CollectionRecord>("collection_codes/" + o.id);
-  assert(rec);
-  assert.equal(rec.usedAt, 0);
-  assert.equal(verifyCollectionHash(rec, o.collection), true);
-
-  // Kitchen cannot complete before Ready for pickup
-  await assert.rejects(
-    updateOrder(db, { id: o.id, op: "collect", code: o.collection }, now, chef),
-    /ready for pickup/i,
-  );
-  o = await updateOrder(db, { id: o.id, op: "start" }, now, chef);
-  o = await updateOrder(db, { id: o.id, op: "ready" }, now, chef);
-
-  // Kitchen cannot regenerate codes; cashier/admin can, invalidating old code and resetting attempts
-  await assert.rejects(
-    regenerateCollectionCode(db, { id: o.id }, now, chef),
-    /Cashier or administrator/,
-  );
-  const oldCode = o.collection;
-  const regen = await regenerateCollectionCode(db, { id: o.id }, now + 10, cashier);
-  assert.match(regen.collection, /^[0-9]{8}$/);
-  assert.notEqual(regen.collection, oldCode);
-  await assert.rejects(
-    updateOrder(db, { id: o.id, op: "collect", code: oldCode }, now + 20, chef),
-    /Invalid collection code/,
-  );
-
-  // 4 more invalid attempts trigger lockout (429) on the 5th failure
-  for (let i = 0; i < 3; i++) {
-    await assert.rejects(
-      updateOrder(db, { id: o.id, op: "collect", code: "00000000" }, now + 30 + i, chef),
-      /Invalid collection code/,
-    );
-  }
-  await assert.rejects(
-    updateOrder(db, { id: o.id, op: "collect", code: "00000000" }, now + 40, chef),
-    /Too many invalid collection attempts/,
-  );
-  // Even valid code is blocked while locked until admin/cashier regenerates
-  await assert.rejects(
-    updateOrder(db, { id: o.id, op: "collect", code: regen.collection }, now + 41, chef),
-    /Too many invalid collection attempts/,
-  );
-
-  const regen2 = await regenerateCollectionCode(db, { id: o.id }, now + 50, admin);
-  const completed = await updateOrder(
-    db,
-    { id: o.id, op: "collect", code: regen2.collection },
-    now + 60,
-    chef,
-  );
-  assert.equal(completed.stage, "Completed");
-  assert.equal(completed.collection, "");
-  assert.equal(completed.completedAt, now + 60);
-  assert.equal(completed.completedBy, chef.id);
-  assert.equal(completed.completedByEmail, chef.email);
-  const usedRec = await db.get<CollectionRecord>("collection_codes/" + o.id);
-  assert.equal(usedRec?.usedAt, now + 60);
-  assert.equal(usedRec?.completedBy, chef.id);
-
-  // Cannot complete or regenerate a completed order
-  await assert.rejects(
-    updateOrder(db, { id: o.id, op: "collect", code: regen2.collection }, now + 70, chef),
-    /ready for pickup/i,
-  );
-  await assert.rejects(
-    regenerateCollectionCode(db, { id: o.id }, now + 80, admin),
-    /Completed/,
-  );
-
-  // Legacy paid order without collection code -> backfilled safely
-  const h2 = await reserve(db, basket(), now, cashier);
-  const legacyOrder = await place(db, checkout(h2.id), now, cashier);
-  const paidLegacy = await updateOrder(db, { id: legacyOrder.id, op: "approve" }, now, admin);
-  await db.tx(async (tx) => {
-    tx.put("orders/" + paidLegacy.id, { ...paidLegacy, collection: "" });
-    tx.remove("collection_codes/" + paidLegacy.id);
-  });
-  const bf = await backfillCollectionCodes(db, now + 100, admin);
-  assert.equal(bf.updatedCount, 1);
-  const restored = await db.get<typeof paidLegacy>("orders/" + paidLegacy.id);
-  assert.match(restored?.collection || "", /^[0-9]{8}$/);
-
-  // Optional SMS webhook notification dispatches when configured
-  const prevEnv = process.env;
-  process.env = { ...prevEnv, SMS_WEBHOOK_URL: "https://notify.example.test/sms" };
-  t.after(() => { process.env = prevEnv; });
-  let postedBody = "";
-  const notif = await sendCollectionCodeNotification(
-    db,
-    { ...restored!, mobile: "9876543210" },
-    now,
-    (async (_url, init) => {
-      postedBody = String(init?.body || "");
-      return new Response("{}", { status: 200 });
-    }) as typeof fetch,
-  );
-  assert.equal(notif.sent, true);
-  assert.equal(notif.channel, "sms");
-  assert.match(postedBody, new RegExp(restored!.collection));
 });

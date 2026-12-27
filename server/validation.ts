@@ -139,13 +139,7 @@ export const change = z.object({
     "start",
     "ready",
     "complete",
-    "collect",
   ]),
-  code: text.optional(),
-});
-export const verifyCollection = z.object({
-  id,
-  code: z.string().trim().regex(/^[0-9]{8}$/, "Enter the 8-digit collection code."),
 });
 export const getId = z.object({ id });
 export const verify = z.object({

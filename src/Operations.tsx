@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from "react";
-import { Camera, Printer, RefreshCw, ScanLine, Volume2, VolumeX } from "lucide-react";
+import { Printer, Volume2, VolumeX } from "lucide-react";
 import { Cart, Receipt, payRazorpay } from "./checkout";
 import { Counter, PaymentStatus } from "./Counter";
 import { api, csv, useTask } from "./client";
-import { Field, Modal, Notice, Qty } from "./ui";
+import { Modal, Notice, Qty } from "./ui";
 import {
   methods,
   receiptNumber,
@@ -73,12 +73,9 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   const [cart, count] = useState<Basket>({});
   const [modal, open] = useState("");
   const [selected, pick] = useState("");
-  const [code, enter] = useState("");
   const [proof, show] = useState("");
   const [now, tick] = useState(Date.now);
   const [sound, toggle] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const seen = useRef(new Set<string>());
   const { run, busy, error, fail } = useTask();
@@ -142,76 +139,10 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       (live ? liveTabs[liveTab](o) : !filter || o.stage === filter || o.payment === filter),
   );
   const selectedOrder = data.orders.find((o) => o.id === selected);
-  useEffect(() => {
-    if (!cameraOpen || modal !== "collect" || !selectedOrder) return;
-    let active = true;
-    let stream: MediaStream | undefined;
-    let frame = 0;
-    const expectedNum = receiptNumber(selectedOrder);
-    void (async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw Error("Camera access is unavailable in this browser.");
-        }
-        const [{ default: read }, media] = await Promise.all([
-          import("jsqr"),
-          navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment" },
-          }),
-        ]);
-        if (!active) {
-          media.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = media;
-        if (videoRef.current) {
-          videoRef.current.srcObject = media;
-          await videoRef.current.play();
-        }
-        const canvas = document.createElement("canvas");
-        const ctx = canvas.getContext("2d");
-        const scanFrame = () => {
-          if (!active || !videoRef.current || !ctx) return;
-          const v = videoRef.current;
-          if (v.readyState >= 2 && v.videoWidth > 0) {
-            canvas.width = v.videoWidth;
-            canvas.height = v.videoHeight;
-            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const raw = read(img.data, img.width, img.height)?.data;
-            if (raw) {
-              const parts = raw.split(":");
-              if (parts[0] === expectedNum && /^[0-9]{8}$/.test(parts[1] || "")) {
-                enter(parts[1]);
-                setCameraOpen(false);
-                return;
-              }
-            }
-          }
-          frame = requestAnimationFrame(scanFrame);
-        };
-        frame = requestAnimationFrame(scanFrame);
-      } catch (err) {
-        fail(
-          err instanceof Error
-            ? err.message
-            : "Unable to access device camera. Upload a QR photo or type the 8-digit code.",
-        );
-        setCameraOpen(false);
-      }
-    })();
-    return () => {
-      active = false;
-      cancelAnimationFrame(frame);
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-  }, [cameraOpen, modal, selectedOrder, fail]);
   const close = () => {
     if (!busy) {
-      setCameraOpen(false);
       open("");
       fail("");
-      enter("");
     }
   };
   const change = (id: string, op: string) =>
@@ -235,7 +166,6 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         await api("change", {
           id,
           op,
-          code: code.trim(),
         });
       }
       const showPaid =
@@ -243,7 +173,6 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         (modal === "receipt" || offline || payments);
       if (showPaid) pick(id);
       open(showPaid ? "receipt" : "");
-      enter("");
       await refresh();
     });
   const collectOnline = (id: string) =>
@@ -256,21 +185,6 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         await refresh();
         open("receipt");
       }
-    });
-  const regenerateCode = (id: string) =>
-    void run(async () => {
-      const order = data.orders.find((o) => o.id === id);
-      if (
-        !window.confirm(
-          "Generate a new 8-digit collection code and invalidate the previous code for " +
-            (order ? receiptNumber(order) : id) +
-            "?",
-        )
-      ) {
-        return;
-      }
-      await api("regenerateCollection", { id });
-      await refresh();
     });
   const controls = (o: Order) => (
     <div className="actions">
@@ -319,25 +233,12 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         <button
           onClick={() => {
             pick(o.id);
-            open("collect");
+            open("complete");
           }}
         >
           Complete order
         </button>
       )}
-      {!kitchen &&
-        (data.me.role === "admin" || data.me.role === "cashier") &&
-        o.payment === "Paid" &&
-        o.stage !== "Completed" &&
-        o.stage !== "Cancelled" && (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => regenerateCode(o.id)}
-          >
-            <RefreshCw size={15} /> Regenerate code
-          </button>
-        )}
       {!kitchen && data.me.role === "admin" && o.payment === "Paid" && (
         <button className="danger" onClick={() => change(o.id, "refund")}>
           Record refund
@@ -345,34 +246,6 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       )}
     </div>
   );
-  async function scan(file?: File) {
-    if (!file) return;
-    void run(async () => {
-      const [{ default: read }, photo] = await Promise.all([
-        import("jsqr"),
-        createImageBitmap(file),
-      ]);
-      const canvas = document.createElement("canvas");
-      const scale = Math.min(1, 1400 / Math.max(photo.width, photo.height));
-      canvas.width = photo.width * scale;
-      canvas.height = photo.height * scale;
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
-      photo.close();
-      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const value = read(image.data, image.width, image.height)?.data.split(
-        ":",
-      );
-      if (
-        !value ||
-        !selectedOrder ||
-        value[0] !== receiptNumber(selectedOrder) ||
-        !value[1]
-      )
-        throw Error("Scan this order’s collection QR or enter the code.");
-      enter(value[1]);
-    });
-  }
   return (
     <div className="stack">
       {offline && (
@@ -600,65 +473,30 @@ export default function Operations({ data, page, refresh }: PanelProps) {
           </article>
         ))}
       </div>
-      {modal === "collect" && selectedOrder && (
-        <Modal title={"Collect " + receiptNumber(selectedOrder)} close={close}>
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              change(selected, "collect");
-            }}
-          >
+      {modal === "complete" && selectedOrder && (
+        <Modal title={"Complete " + receiptNumber(selectedOrder)} close={close}>
+          <div className="stack">
+            <p>Are you sure you want to complete this order?</p>
+            <Notice error={error} />
             <div className="toolbar">
               <button
                 type="button"
                 className="secondary"
-                onClick={() => setCameraOpen((v) => !v)}
+                disabled={busy}
+                onClick={close}
               >
-                <Camera size={16} />
-                {cameraOpen ? "Stop camera" : "Use device camera"}
+                Cancel
               </button>
-              <label className="secondary relative">
-                <ScanLine />
-                Scan collection QR
-                <input
-                  className="absolute inset-0 opacity-0"
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={(e) => void scan(e.target.files?.[0])}
-                />
-              </label>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => change(selected, "complete")}
+              >
+                Confirm
+              </button>
             </div>
-            {cameraOpen && (
-              <div className="stack soft">
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  style={{ width: "100%", borderRadius: 12, maxHeight: 260, background: "#000" }}
-                />
-                <small>
-                  Point the camera at the customer’s collection QR code for{" "}
-                  {receiptNumber(selectedOrder)}.
-                </small>
-              </div>
-            )}
-            <Field label="8-digit collection code">
-              <input
-                required
-                inputMode="numeric"
-                value={code}
-                onChange={(e) => enter(e.target.value)}
-                pattern="[0-9]{8}"
-                placeholder="8 digits"
-              />
-            </Field>
-            <Notice error={error} />
-            <button disabled={busy} className="primary">
-              Verify & complete
-            </button>
-          </form>
+          </div>
         </Modal>
       )}
       {modal === "proof" && (

@@ -24,10 +24,6 @@
       "destination": "/api/stall?__route=/api/payments/:path*"
     },
     {
-      "source": "/api/orders/:path*",
-      "destination": "/api/stall?__route=/api/orders/:path*"
-    },
-    {
       "source": "/api/admin/:path*",
       "destination": "/api/stall?__route=/api/admin/:path*"
     },

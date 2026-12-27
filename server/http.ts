@@ -9,17 +9,14 @@ import { closedCatalog } from "./menu.js";
 import type { Order, Staff } from "../src/model.js";
 import {
   Problem,
-  backfillCollectionCodes,
   check,
   reserve,
   release,
   expire,
   checkoutId,
   place,
-  regenerateCollectionCode,
   updateOrder,
 } from "./orders.js";
-import { ensureOrderCollectionCode } from "./collection.js";
 import {
   createRazorpayOrder,
   getAdminPaymentDiagnostics,
@@ -177,22 +174,16 @@ async function handle(
     case "track": {
       const { id: reference, key, mobile } = v.track.parse(input);
       const id = await checkoutId(db, reference);
-      const [rawOrder, receipt] = await Promise.all([
+      const [o, receipt] = await Promise.all([
         db.get<Order>("orders/" + id),
         db.get<{ key: string }>("keys/" + id),
       ]);
       check(
-        rawOrder && (key ? key === receipt?.key : mobile && mobile === rawOrder.mobile),
+        o && (key ? key === receipt?.key : mobile && mobile === o.mobile),
         "Check your order ID or payment reference and mobile number.",
         404,
       );
-      const ensured =
-        rawOrder.payment === "Paid" &&
-        rawOrder.stage !== "Completed" &&
-        rawOrder.stage !== "Cancelled"
-          ? await ensureOrderCollectionCode(db, rawOrder, now)
-          : rawOrder;
-      return { ...(ensured ?? rawOrder), key: receipt?.key };
+      return { ...o, key: receipt?.key };
     }
     case "gateway":
       return createRazorpayOrder(db, input, now, undefined, transport);
@@ -207,18 +198,8 @@ async function handle(
     if (parsed.op === "refund") {
       return (await issueRefund(db, { orderId: parsed.id }, now, me, transport)).order;
     }
-    if (parsed.op === "collect" || parsed.op === "complete") {
-      await throttle(db, req, "collect:" + parsed.id, now, 5);
-    }
     await updateOrder(db, input, now, me);
     return { ok: true };
-  }
-  if (action === "regenerateCollection") {
-    await throttle(db, req, "regenerateCollection", now, 10);
-    return regenerateCollectionCode(db, input, now, me);
-  }
-  if (action === "backfillCollectionCodes") {
-    return backfillCollectionCodes(db, now, me);
   }
   if (action === "counterGateway")
     return createRazorpayOrder(db, input, now, me, transport);
@@ -515,27 +496,6 @@ export function api(
         await throttle(db, req, "reconcile", now);
         const me = await getStaff(db, req);
         result = await reconcilePayments(db, body, now, me, transport);
-      } else if (routePath === "/api/orders/verify-collection") {
-        const db = await database();
-        const me = await getStaff(db, req);
-        const parsed = v.verifyCollection.parse(body);
-        await throttle(db, req, "collect:" + parsed.id, now, 5);
-        const order = await updateOrder(
-          db,
-          { id: parsed.id, op: "collect", code: parsed.code },
-          now,
-          me,
-        );
-        result = { ok: true, order };
-      } else if (routePath === "/api/orders/regenerate-collection") {
-        const db = await database();
-        const me = await getStaff(db, req);
-        await throttle(db, req, "regenerateCollection", now, 10);
-        result = await regenerateCollectionCode(db, body, now, me);
-      } else if (routePath === "/api/admin/backfill-collection-codes") {
-        const db = await database();
-        const me = await getStaff(db, req);
-        result = await backfillCollectionCodes(db, now, me);
       } else {
         result =
           menuOnly && v.action.parse(body).action === "catalog"

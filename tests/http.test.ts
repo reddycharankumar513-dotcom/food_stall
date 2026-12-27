@@ -313,7 +313,7 @@ test("Complete Razorpay REST lifecycle: create-order, verify, receipt, status, h
   assert.equal(refRes.status, 200);
   assert.equal((await refRes.json()).refundId, "rfnd_http_1");
 
-  // Collection code REST endpoints: regenerate & verify-collection & backfill
+  // Direct order completion via cash flow without any collection code or QR
   const hCash = await reserve(
     db,
     { key: crypto.randomUUID(), items: [{ id: "bun-veg", qty: 1 }], total: 6900 },
@@ -337,27 +337,15 @@ test("Complete Razorpay REST lifecycle: create-order, verify, receipt, status, h
   await post("/api/stall", { action: "change", id: cashOrd.id, op: "approve" });
   await post("/api/stall", { action: "change", id: cashOrd.id, op: "start" });
   await post("/api/stall", { action: "change", id: cashOrd.id, op: "ready" });
-  const regenRes = await post("/api/orders/regenerate-collection", { id: cashOrd.id });
-  assert.equal(regenRes.status, 200);
-  const regenBody = await regenRes.json();
-  assert.match(regenBody.collection, /^[0-9]{8}$/);
-  const verRes = await post("/api/orders/verify-collection", {
-    id: cashOrd.id,
-    code: regenBody.collection,
-  });
-  assert.equal(verRes.status, 200);
-  const verBody = await verRes.json();
-  assert.equal(verBody.order.stage, "Completed");
-  assert.equal(verBody.order.completedBy, "demo");
-  // Re-submitting same single-use code is rejected
-  const replayVer = await post("/api/orders/verify-collection", {
-    id: cashOrd.id,
-    code: regenBody.collection,
-  });
-  assert.equal(replayVer.status, 409);
-
-  const bfRes = await post("/api/admin/backfill-collection-codes", {});
-  assert.equal(bfRes.status, 200);
+  const compRes = await post("/api/stall", { action: "change", id: cashOrd.id, op: "complete" });
+  assert.equal(compRes.status, 200);
+  const completedOrder = await db.get<typeof cashOrd>("orders/" + cashOrd.id);
+  assert.equal(completedOrder?.stage, "Completed");
+  assert.equal(completedOrder?.completedBy, "demo");
+  assert.equal(typeof completedOrder?.completedAt, "number");
+  // Duplicate completion is rejected
+  const dupComp = await post("/api/stall", { action: "change", id: cashOrd.id, op: "complete" });
+  assert.equal(dupComp.status, 409);
 });
 
 test("/api/payments/webhook enforces raw-body HMAC-SHA256, handles payment.failed and settlement.processed", async (t) => {

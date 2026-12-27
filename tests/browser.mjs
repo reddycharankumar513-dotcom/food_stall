@@ -438,27 +438,22 @@ try {
   await click(store, "Pay ₹69 with Razorpay");
   await store.getByText("Order ID", { exact: true }).waitFor();
   const id = await store.locator(".receipt h3").innerText();
-  const code = (await store.locator(".receipt .qr b").innerText()).slice(-8);
-  // Refreshing customer page preserves active receipt, collection code and QR
+  // Ensure no collection code or QR code appears on the customer receipt
+  assert.equal(await store.locator(".receipt .qr").count(), 0);
+  // Refreshing customer page preserves active receipt
   await store.reload();
-  await store.locator(".receipt").getByText(code).waitFor();
-  const collectionQR = await store.locator(".receipt .qr").screenshot();
+  await store.locator(".receipt h3").getByText(id).waitFor();
   assert.equal(id, "LP0001");
   const ticket = kitchen.locator("article").filter({ hasText: id });
   await ticket.getByText("Start preparation").click();
   await ticket.getByText("Mark ready").click();
   await ticket.getByText("Complete order").click();
-  await kitchen.locator("dialog input[type=file]").setInputFiles({
-    name: "collection.png",
-    mimeType: "image/png",
-    buffer: collectionQR,
-  });
-  await kitchen.waitForFunction(
-    (expected) =>
-      document.querySelector("dialog input[inputmode]")?.value === expected,
-    code,
-  );
-  await click(kitchen, "Verify & complete");
+  await kitchen.getByText("Are you sure you want to complete this order?").waitFor();
+  await click(kitchen, "Cancel");
+  await ticket.getByText("Ready for pickup").waitFor();
+  await ticket.getByText("Complete order").click();
+  await kitchen.getByText("Are you sure you want to complete this order?").waitFor();
+  await click(kitchen, "Confirm");
   await store.getByText("Completed", { exact: true }).waitFor();
   assert.equal(await store.locator(".receipt .qr").count(), 0);
   await click(store, "Track another order");
