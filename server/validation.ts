@@ -148,3 +148,19 @@ export const verify = z.object({
   id,
   key: text.optional(),
 });
+export const razorpayVerify = z.object({
+  id: id.optional(),
+  orderId: id.optional(),
+  razorpay_order_id: field.max(80),
+  razorpay_payment_id: field.max(80),
+  razorpay_signature: z.string().trim().regex(/^[a-fA-F0-9]{64}$/),
+  key: text.optional(),
+});
+export const razorpayRefund = z.object({
+  orderId: id,
+  amount: number.min(100).optional(),
+  reason: text.optional(),
+});
+export const reconcile = z.object({
+  orderId: id.optional(),
+});

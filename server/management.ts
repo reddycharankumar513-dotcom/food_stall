@@ -22,7 +22,7 @@ import {
 import type { Db, Tx } from "./store.js";
 import * as v from "./validation.js";
 import { defaultItemDescription, resolveProductId } from "./menu.js";
-import { gatewayEnabled } from "./paymentConfig.js";
+import { gatewayEnabled, razorpayConfig } from "./paymentConfig.js";
 import { ownerId } from "./owner.js";
 
 // Keep catalog snapshots small. Payment screenshots never use this public path.
@@ -99,21 +99,29 @@ export async function board(db: Db, me: Staff, kitchen = false) {
         })),
     };
   const admin = me.role === "admin";
-  const [data, expenses, logs, staff, partners, partnerEntries] =
+  const [data, payments, refunds, settlements, expenses, logs, staff, partners, partnerEntries] =
     await Promise.all([
       catalog(db, true),
+      admin ? db.list<import("../src/model.js").PaymentRecord>("payments") : [],
+      admin ? db.list<import("../src/model.js").RefundRecord>("refunds") : [],
+      admin ? db.list<import("../src/model.js").SettlementRecord>("settlements") : [],
       admin ? db.list<Expense>("expenses") : [],
       admin ? db.list<Entry>("audit_logs") : [],
       admin ? db.list<Staff>("users") : [],
       admin ? db.list<Partner>("partners") : [],
       admin ? db.list<PartnerEntry>("partner_entries") : [],
     ]);
+  const rzp = razorpayConfig();
   return {
     ...data,
-    payuConfigured: gatewayEnabled(db),
+    razorpayConfigured: gatewayEnabled(db),
+    razorpayMode: rzp.mode,
     ownerLogin: !!db.ownerLogin && !db.demo && me.id === ownerId,
     me,
     orders,
+    payments: payments.sort((a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)),
+    refunds: refunds.sort((a, b) => (b.created || 0) - (a.created || 0)),
+    settlements: settlements.sort((a, b) => (b.created || 0) - (a.created || 0)),
     expenses,
     partners,
     partnerEntries,
@@ -199,20 +207,20 @@ export async function manage(
       t.remove(path);
       t.remove("inventory/" + id);
       detail = itemLabel(item);
-    } else if (action === "enablePayU") {
-      check(gatewayEnabled(db), "Configure PayU server credentials first.");
+    } else if (action === "enableRazorpay" || action === "enablePayU") {
+      check(gatewayEnabled(db), "Configure Razorpay server credentials first.");
       const cfg = await readConfig(t);
       t.put("settings/store", { ...cfg, online: true });
-      detail = "PayU enabled for online orders";
+      detail = "Razorpay enabled for online orders";
     } else if (action === "settings") {
       const cfg = v.config.parse(input);
       check(
         !cfg.online || gatewayEnabled(db),
-        "Configure PayU server credentials first.",
+        "Configure Razorpay server credentials first.",
       );
       check(
         !cfg.open || cfg.online || cfg.cash,
-        "Enable PayU or Cash at stall to accept online orders.",
+        "Enable Razorpay or Cash at stall to accept online orders.",
       );
       check(
         !cfg.offlineOpen || cfg.cash || cfg.upi,

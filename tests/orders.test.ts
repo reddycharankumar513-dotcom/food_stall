@@ -16,13 +16,15 @@ import { board, catalog, manage } from "../server/management.js";
 import { summary, series } from "../src/accounting.js";
 import { groupDishes, hasVegPair, itemLabel, type Item } from "../src/model.js";
 import {
-  clearPayuTokenCache,
-  gateway,
-  matches,
-  type PayuCreateLinkInput,
-  type PayuLinkResult,
-  payuTransport,
-} from "../server/payu.js";
+  createRazorpayOrder,
+  handleRazorpayWebhook,
+  issueRefund,
+  reconcilePayments,
+  signCheckoutPayload,
+  signWebhookPayload,
+  verifyRazorpayPayment,
+  type RazorpayTransport,
+} from "../server/razorpay.js";
 import { type Staff } from "../src/model.js";
 const admin: Staff = {
   email: "staff@example.test",
@@ -608,51 +610,98 @@ test("verified income, paid add-ons, refunds and costs use independent dates", a
     updateOrder(db, { id: o.id, op: "refund" }, tomorrow, admin),
   );
 });
-test("gateway requires matching paid link, invoiceNumber, INR and full amount", async () => {
-  const db = await setup(),
-    h = await reserve(db, basket(), now, cashier);
-  const o = {
-    ...(await place(db, checkout(h.id), now, cashier)),
-    gateway: "PAY0001",
+function mockTransport(state: {
+  orderStatus?: string;
+  paymentStatus?: string;
+  amount?: number;
+  currency?: string;
+  fee?: number;
+  tax?: number;
+  failCreate?: Error;
+}): RazorpayTransport {
+  return {
+    async createOrder(params) {
+      if (state.failCreate) throw state.failCreate;
+      return {
+        id: "order_rzp_mock1",
+        amount: params.amount,
+        currency: params.currency,
+        receipt: params.receipt,
+        status: state.orderStatus || "created",
+      };
+    },
+    async fetchPayment(paymentId) {
+      return {
+        id: paymentId,
+        order_id: "order_rzp_mock1",
+        amount: state.amount ?? 6900,
+        currency: state.currency ?? "INR",
+        status: state.paymentStatus ?? "captured",
+        method: "upi",
+        fee: state.fee ?? 138,
+        tax: state.tax ?? 25,
+      };
+    },
+    async fetchOrderPayments(orderId) {
+      if (state.paymentStatus !== "captured") return [];
+      return [
+        {
+          id: "pay_rzp_mock1",
+          order_id: orderId,
+          amount: state.amount ?? 6900,
+          currency: state.currency ?? "INR",
+          status: "captured",
+          method: "upi",
+          fee: state.fee ?? 138,
+          tax: state.tax ?? 25,
+        },
+      ];
+    },
+    async refundPayment(paymentId, params) {
+      return {
+        id: "rfnd_mock_1",
+        payment_id: paymentId,
+        amount: params.amount ?? state.amount ?? 6900,
+        currency: "INR",
+        status: "processed",
+      };
+    },
+    async fetchSettlements() {
+      return [
+        {
+          id: "setl_mock_1",
+          utr: "UTR123456789",
+          amount: state.amount ?? 6900,
+          fees: state.fee ?? 138,
+          tax: state.tax ?? 25,
+          status: "processed",
+        },
+      ];
+    },
+    async checkConnectivity() {
+      return { ok: true };
+    },
   };
-  const p: PayuLinkResult = {
-    invoiceNumber: o.gateway,
-    paymentLink: "https://pmny.in/PAY0001",
-    currency: "INR",
-    status: "paid",
-    totalAmount: 69,
-    totalAmountCollected: 69,
-    transactions: [{ mihpayid: "mih_123", status: "success", amount: 69 }],
-  };
-  assert(matches(o, p));
-  for (const override of [
-    { totalAmountCollected: 50, status: "partiallyPaid", transactions: [] },
-    { invoiceNumber: "wrong" },
-    { currency: "USD" },
-    { status: "active", totalAmountCollected: 0, transactions: [] },
-    { status: "expired", totalAmountCollected: 0, transactions: [] },
-    { totalAmount: 2, totalAmountCollected: 0, transactions: [] },
-  ] satisfies Partial<PayuLinkResult>[]) {
-    assert(!matches(o, { ...p, ...override }));
-  }
-});
+}
 
 test("admin toggles online/offline orders and enforces channel-specific payment methods", async (t) => {
   const db = await setup();
   const prev = process.env;
   process.env = {
     ...prev,
-    PAYU_CLIENT_ID: "mock_client",
-    PAYU_CLIENT_SECRET: "mock_secret",
-    PAYU_MERCHANT_ID: "",
+    RAZORPAY_KEY_ID: "rzp_test_mockkey123",
+    RAZORPAY_KEY_SECRET: "",
+    RAZORPAY_WEBHOOK_SECRET: "whsec_test_secret_123456",
+    PAYMENT_CURRENCY: "INR",
+    PAYMENT_PROVIDER: "razorpay",
   };
   t.after(() => {
     process.env = prev;
   });
   const enable = (me: Staff) =>
-    manage(db, me, "enablePayU", {}, now, async () => "");
-  await assert.rejects(enable(admin), /Configure PayU/);
-  process.env.PAYU_MERCHANT_ID = "mock_merchant";
+    manage(db, me, "enableRazorpay", {}, now, async () => "");
+  await assert.rejects(enable(admin), /Configure Razorpay/);
+  process.env.RAZORPAY_KEY_SECRET = "mock_secret_123456";
   await assert.rejects(enable(cashier), /Administrator/);
   await enable(admin);
 
@@ -666,7 +715,7 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
       now,
       async () => "",
     ),
-    /Enable PayU or Cash at stall/,
+    /Enable Razorpay or Cash at stall/,
   );
   await assert.rejects(
     manage(
@@ -680,11 +729,11 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
     /Enable Cash at stall or UPI QR/,
   );
 
-  // Online orders accept PayU and Cash at stall; UPI is rejected.
+  // Online orders accept Razorpay and Cash at stall; UPI is rejected.
   const first = await reserve(db, basket(), now);
   await assert.rejects(
     place(db, { ...onlineCheckout(first.id), method: "upi", reference: "UTR111222" }, now),
-    /Online orders only accept PayU or Cash at stall/,
+    /Online orders only accept Razorpay or Cash at stall/,
   );
   const guestCashHold = await reserve(db, basket(), now);
   const guestCash = await place(
@@ -698,7 +747,7 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
   await updateOrder(db, { id: guestCash.id, op: "cancel" }, now, admin);
   const guest = await place(db, onlineCheckout(first.id), now);
 
-  // Offline orders accept ONLY Cash at stall or UPI; PayU is rejected.
+  // Offline orders accept ONLY Cash at stall or UPI; Razorpay is rejected.
   const hOffline = await reserve(db, basket(), now, cashier);
   await assert.rejects(
     place(db, { ...checkout(hOffline.id), method: "online" }, now, cashier),
@@ -752,213 +801,210 @@ test("admin toggles online/offline orders and enforces channel-specific payment 
   );
 });
 
-test("staff can reconcile an online PayU payment idempotently, and matches rejects partial payments", async (t) => {
+test("Razorpay verification rejects tampered signatures, wrong amount/currency, and verifies idempotently", async (t) => {
   const db = { ...(await setup()), demo: false };
   const prev = process.env;
   process.env = {
     ...prev,
-    PAYU_CLIENT_ID: "mock_client",
-    PAYU_CLIENT_SECRET: "mock_secret",
-    PAYU_MERCHANT_ID: "mock_merchant",
+    RAZORPAY_KEY_ID: "rzp_test_mockkey123",
+    RAZORPAY_KEY_SECRET: "mock_secret_123456",
+    RAZORPAY_WEBHOOK_SECRET: "whsec_test_secret_123456",
+    PAYMENT_CURRENCY: "INR",
+    PAYMENT_PROVIDER: "razorpay",
   };
   t.after(() => {
     process.env = prev;
-    clearPayuTokenCache();
   });
-  await manage(db, admin, "enablePayU", {}, now, async () => "");
+  await manage(db, admin, "enableRazorpay", {}, now, async () => "");
   const h = await reserve(db, basket(), now);
   const o = await place(db, onlineCheckout(h.id), now);
-  const req = { id: o.id, key: h.id };
-  for (const actor of [undefined, chef, { ...cashier, active: false }]) {
-    await assert.rejects(gateway(db, "reconcile", { id: o.id }, actor), /Cashier/);
-  }
-  await assert.rejects(gateway(db, "gateway", { id: o.id }), /Order not found/);
-  await assert.rejects(gateway(db, "verify", { id: o.id }), /Order not found/);
 
-  assert.equal(
-    matches({ ...o, gateway: o.id }, {
-      invoiceNumber: o.id,
-      paymentLink: "https://pmny.in/test",
-      totalAmount: 69,
-      totalAmountCollected: 50,
-      status: "partiallyPaid",
-    }),
-    false,
-  );
-
-  let createCalls = 0;
-  let generatedInvoice = "";
-  let linkStatus: "active" | "paid" = "active";
-  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => {
-    createCalls++;
-    assert.equal(args.subAmount, 69);
-    assert.match(args.invoiceNumber, /^[A-Za-z0-9]+$/);
-    assert.match(args.invoiceNumber, /^PAY0001/);
-    generatedInvoice = args.invoiceNumber;
-    assert.equal(args.currency, "INR");
-    return {
-      invoiceNumber: args.invoiceNumber,
-      paymentLink: "https://pmny.in/mock_1",
-      totalAmount: args.subAmount,
-      totalAmountCollected: 0,
-      status: "active",
-    };
-  });
-  t.mock.method(payuTransport, "checkLinkPage", async () => true);
-  t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => {
-    assert.equal(invoiceNumber, generatedInvoice);
-    return {
-      invoiceNumber,
-      paymentLink: "https://pmny.in/mock_1",
-      currency: "INR",
-      totalAmount: 69,
-      totalAmountCollected: linkStatus === "paid" ? 69 : 0,
-      status: linkStatus,
-      transactions:
-        linkStatus === "paid"
-          ? [{ mihpayid: "mih_pay_1", status: "success", amount: 69 }]
-          : [],
-    };
-  });
-
-  const start = () =>
-    gateway(db, "gateway", req, undefined, "https://stall.example.test");
-  const started = await start();
-  assert.deepEqual(started, {
-    invoice_number: generatedInvoice,
-    payment_url: "https://pmny.in/mock_1",
-    amount: h.total,
+  const state: { amount: number; currency: string; paymentStatus: string } = {
+    amount: 6900,
     currency: "INR",
-  });
-  await start();
-  assert.equal(createCalls, 1);
+    paymentStatus: "authorized",
+  };
+  const transport = mockTransport(state);
 
-  const reconcile = () => gateway(db, "reconcile", { id: o.id }, cashier);
-  assert.deepEqual(await reconcile(), { confirmed: false, status: "active" });
-  assert.equal((await db.list("order_ids")).length, 0);
+  const started = await createRazorpayOrder(db, { id: o.id, key: h.id }, now, undefined, transport);
+  assert.equal(started.orderId, "order_rzp_mock1");
+  assert.equal(started.amount, 6900);
+  // Duplicate create-order reuses existing order idempotently
+  const secondStart = await createRazorpayOrder(db, { id: o.id, key: h.id }, now, undefined, transport);
+  assert.equal(secondStart.orderId, "order_rzp_mock1");
 
-  linkStatus = "paid";
-  const paid = await reconcile();
-  assert.deepEqual(paid, {
-    confirmed: true,
-    orderId: "LP0001",
-    reference: "mih_pay_1",
-  });
-  assert.deepEqual(await reconcile(), paid);
-  assert.equal((await db.list("order_ids")).length, 1);
+  const validSig = signCheckoutPayload("order_rzp_mock1", "pay_rzp_mock1", "mock_secret_123456");
+
+  // Invalid signature -> rejected
+  await assert.rejects(
+    verifyRazorpayPayment(
+      db,
+      {
+        id: o.id,
+        key: h.id,
+        razorpay_order_id: "order_rzp_mock1",
+        razorpay_payment_id: "pay_rzp_mock1",
+        razorpay_signature: "0".repeat(64),
+      },
+      now,
+      undefined,
+      transport,
+    ),
+    /Invalid payment signature/,
+  );
+
+  // Payment not captured yet -> rejected
+  await assert.rejects(
+    verifyRazorpayPayment(
+      db,
+      {
+        id: o.id,
+        key: h.id,
+        razorpay_order_id: "order_rzp_mock1",
+        razorpay_payment_id: "pay_rzp_mock1",
+        razorpay_signature: validSig,
+      },
+      now,
+      undefined,
+      transport,
+    ),
+    /not captured yet/,
+  );
+
+  // Wrong amount -> rejected
+  state.paymentStatus = "captured";
+  state.amount = 100;
+  await assert.rejects(
+    verifyRazorpayPayment(
+      db,
+      {
+        id: o.id,
+        key: h.id,
+        razorpay_order_id: "order_rzp_mock1",
+        razorpay_payment_id: "pay_rzp_mock1",
+        razorpay_signature: validSig,
+      },
+      now,
+      undefined,
+      transport,
+    ),
+    /amount mismatch/,
+  );
+
+  // Wrong currency -> rejected
+  state.amount = 6900;
+  state.currency = "USD";
+  await assert.rejects(
+    verifyRazorpayPayment(
+      db,
+      {
+        id: o.id,
+        key: h.id,
+        razorpay_order_id: "order_rzp_mock1",
+        razorpay_payment_id: "pay_rzp_mock1",
+        razorpay_signature: validSig,
+      },
+      now,
+      undefined,
+      transport,
+    ),
+    /currency mismatch/,
+  );
+
+  // Valid capture -> confirmed & LP0001 issued idempotently
+  state.currency = "INR";
+  const confirmed = await verifyRazorpayPayment(
+    db,
+    {
+      id: o.id,
+      key: h.id,
+      razorpay_order_id: "order_rzp_mock1",
+      razorpay_payment_id: "pay_rzp_mock1",
+      razorpay_signature: validSig,
+    },
+    now,
+    undefined,
+    transport,
+  );
+  assert.equal(confirmed.orderId, "LP0001");
+  assert.equal(confirmed.payment, "Paid");
+
+  const retry = await verifyRazorpayPayment(
+    db,
+    {
+      id: o.id,
+      key: h.id,
+      razorpay_order_id: "order_rzp_mock1",
+      razorpay_payment_id: "pay_rzp_mock1",
+      razorpay_signature: validSig,
+    },
+    now,
+    undefined,
+    transport,
+  );
+  assert.equal(retry.orderId, "LP0001");
+
+  // Unauthorized refund rejected, admin refund succeeds
+  await assert.rejects(
+    issueRefund(db, { orderId: o.id }, now, cashier, transport),
+    /Administrator/,
+  );
+  const refunded = await issueRefund(
+    db,
+    { orderId: o.id, reason: "Customer cancelled" },
+    now,
+    admin,
+    transport,
+  );
+  assert.equal(refunded.order.payment, "Refunded");
+  assert.equal(refunded.refundId, "rfnd_mock_1");
 });
 
-test("online payment verification issues one ID only after verified capture", async (t) => {
+test("Razorpay reconciliation & webhook recover missed browser closes and prevent duplicates", async (t) => {
   const db = { ...(await setup()), demo: false };
-  const previous = process.env;
+  const prev = process.env;
   process.env = {
-    ...previous,
-    PAYU_CLIENT_ID: "mock_client",
-    PAYU_CLIENT_SECRET: "mock_secret",
-    PAYU_MERCHANT_ID: "mock_merchant",
+    ...prev,
+    RAZORPAY_KEY_ID: "rzp_test_mockkey123",
+    RAZORPAY_KEY_SECRET: "mock_secret_123456",
+    RAZORPAY_WEBHOOK_SECRET: "whsec_test_secret_123456",
+    PAYMENT_CURRENCY: "INR",
+    PAYMENT_PROVIDER: "razorpay",
   };
   t.after(() => {
-    process.env = previous;
-    clearPayuTokenCache();
+    process.env = prev;
   });
-  const config = (await catalog(db)).config;
-  await db.tx(async (tx) =>
-    tx.put("settings/store", { ...config, online: true }),
-  );
-  const hold = await reserve(db, basket(), now);
-  const o = await place(db, onlineCheckout(hold.id), now);
-  assert.equal(o.orderId, undefined);
-  await assert.rejects(
-    updateOrder(db, { id: o.id, op: "approve" }, now, admin),
-  );
-  let captured = false;
-  let fetchCalls = 0;
-  let mockInvoice = "";
-  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => {
-    mockInvoice = args.invoiceNumber;
-    assert.match(args.invoiceNumber, /^[A-Za-z0-9]+$/);
-    return {
-      invoiceNumber: args.invoiceNumber,
-      paymentLink: "https://pmny.in/mock_2",
-      totalAmount: args.subAmount,
-      status: "active",
-    };
-  });
-  t.mock.method(payuTransport, "checkLinkPage", async () => true);
-  t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => {
-    fetchCalls++;
-    assert.equal(invoiceNumber, mockInvoice);
-    return {
-      invoiceNumber,
-      paymentLink: "https://pmny.in/mock_2",
-      currency: "INR",
-      totalAmount: 69,
-      totalAmountCollected: captured ? 69 : 0,
-      status: captured ? "paid" : "active",
-      transactions: captured
-        ? [{ transactionId: "tx_pay_2", status: "success", amount: 69 }]
-        : [],
-    };
-  });
-  const request = { id: o.id, key: hold.id };
-  await gateway(db, "gateway", request);
-  const verify = () => gateway(db, "verify", request);
-  await assert.rejects(verify(), /Payment not completed yet/);
-  assert.equal((await db.list("order_ids")).length, 0);
-  captured = true;
-  const [first, retry] = await Promise.all([verify(), verify()]);
-  assert("orderId" in first);
-  assert.equal(first.orderId, "LP0001");
-  assert.deepEqual(retry, first);
-  const calls = fetchCalls;
-  assert.deepEqual(await verify(), first);
-  assert.equal(fetchCalls, calls);
-  assert.equal((await db.list("order_ids")).length, 1);
-});
+  await manage(db, admin, "enableRazorpay", {}, now, async () => "");
+  const h = await reserve(db, basket(), now);
+  const o = await place(db, onlineCheckout(h.id), now);
+  const state = { paymentStatus: "captured", amount: 6900, currency: "INR" };
+  const transport = mockTransport(state);
+  await createRazorpayOrder(db, { id: o.id, key: h.id }, now, undefined, transport);
 
-test("PayU strips accidental quotes in credentials and surfaces actionable API errors", async (t) => {
-  const db = { ...(await setup()), demo: false };
-  const previous = process.env;
-  process.env = {
-    ...previous,
-    PAYU_CLIENT_ID: ' "client_live_mock" ',
-    PAYU_CLIENT_SECRET: "'secret_mock'",
-    PAYU_MERCHANT_ID: " 123456 ",
-  };
-  t.after(() => {
-    process.env = previous;
-    clearPayuTokenCache();
+  // Simulate missed browser callback recovered via webhook
+  const whBody = JSON.stringify({
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "pay_rzp_mock1",
+          order_id: "order_rzp_mock1",
+          amount: 6900,
+          currency: "INR",
+          status: "captured",
+          method: "upi",
+          fee: 138,
+          tax: 25,
+        },
+      },
+    },
   });
-  await manage(db, admin, "enablePayU", {}, now, async () => "");
-  const hold = await reserve(db, basket(), now);
-  const o = await place(db, onlineCheckout(hold.id), now);
-  const log = t.mock.method(console, "error", () => {});
-  let sdkError = Object.assign(new Error("invalid_client"), { status: 401 });
-  t.mock.method(payuTransport, "createLink", async () => {
-    throw sdkError;
-  });
-  await assert.rejects(
-    gateway(db, "gateway", { id: o.id, key: hold.id }),
-    /PayU authentication failed/,
-  );
-  sdkError = Object.assign(new Error("Account is not activated yet"), {
-    status: 400,
-  });
-  await assert.rejects(
-    gateway(db, "gateway", { id: o.id, key: hold.id }),
-    /PayU error: Account is not activated yet/,
-  );
-  let linkAvailable = false;
-  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => ({
-    invoiceNumber: args.invoiceNumber,
-    paymentLink: "https://payu.in/missing_link",
-    totalAmount: args.subAmount,
-    status: "active",
-  }));
-  t.mock.method(payuTransport, "checkLinkPage", async () => linkAvailable);
-  await assert.rejects(
-    gateway(db, "gateway", { id: o.id, key: hold.id }),
-    /PayU returned an inactive payment link \(404\)/,
-  );
-  assert.equal(log.mock.callCount() >= 3, true);
+  const sig = signWebhookPayload(whBody, "whsec_test_secret_123456");
+  const firstWh = await handleRazorpayWebhook(db, whBody, sig, "evt_1", now, transport);
+  assert.equal(firstWh.duplicate, false);
+  const replayWh = await handleRazorpayWebhook(db, whBody, sig, "evt_1", now, transport);
+  assert.equal(replayWh.duplicate, true);
+  const rec = await reconcilePayments(db, { orderId: o.id }, now, admin, transport);
+  assert.equal(rec.settlementsSynced, 1);
+  assert.equal((await db.list("order_ids")).length, 1);
 });

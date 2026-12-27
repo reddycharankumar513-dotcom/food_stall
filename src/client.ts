@@ -33,6 +33,31 @@ export async function api<T = unknown>(
     throw Error(typeof result?.error === "string" ? result.error : unavailable);
   return result;
 }
+export async function apiRest<T = unknown>(
+  path: string,
+  options: { method?: "GET" | "POST"; body?: object } = {},
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (options.body) headers["Content-Type"] = "application/json";
+  if (connected) {
+    const token = await (await authClient()).token();
+    if (token) headers.Authorization = "Bearer " + token;
+  }
+  const response = await fetch(path, {
+    method: options.method ?? "GET",
+    headers,
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+    signal: AbortSignal.timeout(25000),
+  });
+  const unavailable =
+    "The stall service is temporarily unavailable. Please try again.";
+  const result = await response.json().catch(() => {
+    throw Error(unavailable);
+  });
+  if (!response.ok)
+    throw Error(typeof result?.error === "string" ? result.error : unavailable);
+  return result;
+}
 export function useLive<T>(topic: string, load: () => Promise<T>) {
   const [data, set] = useState<T>();
   const [error, fail] = useState("");
@@ -155,6 +180,43 @@ export function csv(name: string, rows: (string | number | boolean)[][]) {
   const a = document.createElement("a");
   a.href = url;
   a.download = "LIVE PAROTTA " + name + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function escapeXml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+export function excel(name: string, rows: (string | number | boolean)[][]) {
+  const body = rows
+    .map(
+      (row) =>
+        "<tr>" +
+        row
+          .map((v) => {
+            let s = String(v);
+            if (typeof v === "string" && /^[\s]*[=+@-]/.test(s)) s = "'" + s;
+            return "<td>" + escapeXml(s) + "</td>";
+          })
+          .join("") +
+        "</tr>",
+    )
+    .join("");
+  const html =
+    '<!doctype html><html><head><meta charset="utf-8"></head><body><table>' +
+    body +
+    "</table></body></html>";
+  const url = URL.createObjectURL(
+    new Blob(["\ufeff", html], {
+      type: "application/vnd.ms-excel;charset=utf-8",
+    }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "LIVE PAROTTA " + name + ".xls";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

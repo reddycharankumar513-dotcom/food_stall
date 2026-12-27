@@ -86,7 +86,7 @@ For local development, copy `.env.example` to `.env.local`, use `LP_MODE=supabas
 | `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` | Public Web SDK configuration included at build time |
 | `FIREBASE_SERVICE_ACCOUNT` | Server-only Firebase Admin service account JSON |
 | `ADMIN_UID` | Local one-time bootstrap |
-| `PAYU_CLIENT_ID`, `PAYU_CLIENT_SECRET`, `PAYU_MERCHANT_ID`, `PAYU_ENV` | Optional PayU Payment Links server credentials (`prod` or `uat`). Never expose `PAYU_CLIENT_SECRET` in `VITE_*` |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PAYMENT_CURRENCY`, `PAYMENT_PROVIDER`, `APP_URL` | Razorpay gateway credentials (`INR` / `razorpay`). Never expose `RAZORPAY_KEY_SECRET` or `RAZORPAY_WEBHOOK_SECRET` in `VITE_*`, git, or responses |
 | `CRON_SECRET` | Random server-only bearer secret for Vercel cleanup. Use at least 32 random bytes |
 
 Do not put private credentials in `VITE_*`, source files, screenshots or issue reports. Do not set emulator variables in production.

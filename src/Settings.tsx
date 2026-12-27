@@ -175,12 +175,12 @@ function ItemForm({
 }
 function Website({
   config,
-  payuConfigured,
+  razorpayConfigured,
   save,
   busy,
 }: {
   config: Config;
-  payuConfigured: boolean;
+  razorpayConfigured: boolean;
   save: Save;
   busy: boolean;
 }) {
@@ -196,7 +196,7 @@ function Website({
     open: "Online orders",
     offlineOpen: "Offline orders",
     pickupRequired: "Require pickup time",
-    online: "PayU (Online orders)",
+    online: "Razorpay (Online orders)",
     cash: "Cash at stall",
     upi: "UPI QR (Offline orders)",
   };
@@ -219,10 +219,10 @@ function Website({
         ))}
       </div>
       <small>
-        Online orders accept PayU and Cash at stall. Offline (counter)
+        Online orders accept Razorpay and Cash at stall. Offline (counter)
         orders accept Cash at stall and UPI QR.
-        {!payuConfigured &&
-          " Set PAYU_CLIENT_ID, PAYU_CLIENT_SECRET, and PAYU_MERCHANT_ID on the server to enable PayU."}
+        {!razorpayConfigured &&
+          " Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server to enable Razorpay."}
       </small>
       <div className="pair">
         {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
@@ -476,7 +476,7 @@ export default function Settings({ page, data, refresh }: PanelProps) {
         <Website
           key={revision}
           config={data.config}
-          payuConfigured={data.payuConfigured}
+          razorpayConfigured={data.razorpayConfigured}
           save={save}
           busy={busy}
         />

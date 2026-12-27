@@ -139,7 +139,7 @@ export function PaymentStatus({
   enable: () => void;
   busy: boolean;
 }) {
-  const ready = data.payuConfigured;
+  const ready = data.razorpayConfigured;
   const active = ready && data.config.online;
   const admin = data.me.role === "admin";
   return (
@@ -147,16 +147,17 @@ export function PaymentStatus({
       <Banknote aria-hidden="true" />
       <div>
         <b>
-          PayU · {active ? "Enabled" : ready ? "Off" : "Setup required"}
+          Razorpay ({data.razorpayMode || "unconfigured"}) ·{" "}
+          {active ? "Enabled" : ready ? "Off" : "Setup required"}
         </b>
         <p>
           {active
-            ? "Enabled for online orders. Offline orders accept Cash at stall and UPI QR."
+            ? "Enabled for online orders (UPI, Cards, Netbanking, Wallets, EMI). Offline orders accept Cash at stall and UPI QR."
             : !admin
-              ? "Ask the stall owner to enable PayU for online orders."
+              ? "Ask the stall owner to enable Razorpay for online orders."
               : ready
-                ? "Enable PayU to accept online orders."
-                : "Set PAYU_CLIENT_ID, PAYU_CLIENT_SECRET, and PAYU_MERCHANT_ID in .env.local or Vercel and restart/redeploy. Keep the secret private."}
+                ? "Enable Razorpay to accept online orders."
+                : "Set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET in .env.local or Vercel and restart/redeploy. Keep secrets private."}
         </p>
         <small>
           Confirmed payments receive the next order ID in the LP series.
@@ -164,7 +165,7 @@ export function PaymentStatus({
       </div>
       {admin && ready && !active && (
         <button className="primary" disabled={busy} onClick={enable}>
-          Enable PayU
+          Enable Razorpay
         </button>
       )}
     </section>

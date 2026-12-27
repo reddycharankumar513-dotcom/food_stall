@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Printer, ScanLine, Volume2, VolumeX } from "lucide-react";
-import { Cart, Receipt, payPayU } from "./checkout";
+import { Cart, Receipt, payRazorpay } from "./checkout";
 import { Counter, PaymentStatus } from "./Counter";
 import { api, csv, useTask } from "./client";
 import { Field, Modal, Notice, Qty } from "./ui";
@@ -150,21 +150,27 @@ export default function Operations({ data, page, refresh }: PanelProps) {
   const change = (id: string, op: string) =>
     void run(async () => {
       if (["reject", "cancel", "refund", "approve"].includes(op)) {
+        const order = data.orders.find((o) => o.id === id);
         const prompt =
           op === "approve"
             ? "Confirm you verified the transfer in the merchant account or received cash for "
             : op === "refund"
-              ? "Confirm you already returned the full payment outside LIVE PAROTTA for "
+              ? order?.method === "online" && order.razorpayPaymentId
+                ? "Issue an automatic Razorpay refund and cancel stock for "
+                : "Confirm you returned the full payment for "
               : "Cancel this order and release its stock for ";
-        const order = data.orders.find((o) => o.id === id);
         if (!window.confirm(prompt + (order ? receiptNumber(order) : id) + "?"))
           return;
       }
-      await api(op === "reconcile" ? "reconcile" : "change", {
-        id,
-        op,
-        code: code.trim(),
-      });
+      if (op === "reconcile") {
+        await api("reconcile", { orderId: id });
+      } else {
+        await api("change", {
+          id,
+          op,
+          code: code.trim(),
+        });
+      }
       const showPaid =
         (op === "approve" || op === "reconcile") &&
         (modal === "receipt" || offline || payments);
@@ -178,7 +184,7 @@ export default function Operations({ data, page, refresh }: PanelProps) {
       pick(id);
       open("");
       try {
-        await payPayU({ id });
+        await payRazorpay({ id });
       } finally {
         await refresh();
         open("receipt");
@@ -190,17 +196,17 @@ export default function Operations({ data, page, refresh }: PanelProps) {
         <>
           {o.method === "online" ? (
             <>
-              {o.walkIn && data.payuConfigured && (
+              {o.walkIn && data.razorpayConfigured && (
                 <button
-                  className="payu"
+                  className="razorpay"
                   onClick={() => collectOnline(o.id)}
                 >
-                  Pay {money(o.total)} with PayU
+                  Pay {money(o.total)} with Razorpay
                 </button>
               )}
               {(!o.walkIn || o.gateway) && (
                 <button onClick={() => change(o.id, "reconcile")}>
-                  Check PayU
+                  Reconcile Razorpay
                 </button>
               )}
             </>
@@ -292,11 +298,11 @@ export default function Operations({ data, page, refresh }: PanelProps) {
             void run(async () => {
               if (
                 !window.confirm(
-                  "Enable PayU for online orders?",
+                  "Enable Razorpay for online orders?",
                 )
               )
                 return;
-              await api("enablePayU");
+              await api("enableRazorpay");
               await refresh();
             })
           }

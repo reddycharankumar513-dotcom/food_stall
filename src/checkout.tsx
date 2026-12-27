@@ -191,7 +191,7 @@ export function Cart({
               <small>
                 {walkIn
                   ? "Enable Cash at stall or UPI QR in Website settings."
-                  : "Enable PayU or Cash at stall in Website settings."}
+                  : "Enable Razorpay or Cash at stall in Website settings."}
               </small>
             )}
             <button
@@ -348,7 +348,7 @@ export function Checkout({
             <small className="low">
               {walkIn
                 ? "Enable Cash at stall or UPI QR in Website settings."
-                : "PayU and Cash at stall are unavailable for online orders right now."}
+                : "Razorpay and Cash at stall are unavailable for online orders right now."}
             </small>
           )}
         </fieldset>
@@ -399,7 +399,10 @@ export function Checkout({
           </p>
         )}
         {method === "online" && available.includes("online") && (
-          <p>PayU payment page will open immediately after placing your order.</p>
+          <p>
+            Razorpay Checkout (UPI, Cards, Netbanking, Wallets &amp; EMI) will
+            open immediately after placing your order.
+          </p>
         )}
         <Notice error={error} />
         <button
@@ -409,7 +412,7 @@ export function Checkout({
           {busy
             ? "Placing order…"
             : method === "online"
-              ? "Pay with PayU · " + money(hold.total)
+              ? "Pay with Razorpay · " + money(hold.total)
               : "Place order · " + money(hold.total)}
         </button>
         <button type="button" disabled={busy} className="link" onClick={back}>
@@ -527,12 +530,77 @@ export function Receipt({
           <small>Show at pickup</small>
         </div>
       )}
-      <button onClick={() => window.print()} className="secondary no-print">
-        <Printer size={17} />
-        Print receipt
-      </button>
+      {o.razorpayPaymentId && (
+        <small className="block">
+          Payment ID: <strong>{o.razorpayPaymentId}</strong>
+          {o.paymentMethod ? ` · ${o.paymentMethod.toUpperCase()}` : ""}
+        </small>
+      )}
+      <div className="toolbar no-print">
+        <button onClick={() => window.print()} className="secondary" type="button">
+          <Printer size={17} />
+          Print receipt
+        </button>
+        {issued && (
+          <button
+            onClick={() => downloadReceiptFile(o, config)}
+            className="secondary"
+            type="button"
+          >
+            Download receipt
+          </button>
+        )}
+      </div>
     </div>
   );
+}
+function downloadReceiptFile(o: Order, config: Config) {
+  const num = receiptNumber(o);
+  const esc = (v: string) =>
+    v.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${esc(num)}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:520px;margin:24px auto;padding:20px;border:1px solid #eadfce;border-radius:12px}h2{margin:0 0 6px}table{width:100%;border-collapse:collapse;margin:14px 0}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}td:last-child,th:last-child{text-align:right}</style></head>
+<body><h2>LIVE PAROTTA · Kerala Specials</h2>
+<p><strong>Order ID:</strong> ${esc(num)}<br><strong>Ref:</strong> ${esc(o.id)}<br><strong>Status:</strong> ${esc(o.payment)} · ${esc(o.stage)}<br><strong>Date (IST):</strong> ${esc(when(o.paidAt || o.created))}<br><strong>Customer:</strong> ${esc(o.name)}${o.mobile ? " · " + esc(o.mobile) : ""}<br><strong>Method:</strong> ${esc(methods[o.method])}${o.paymentMethod ? " (" + esc(o.paymentMethod.toUpperCase()) + ")" : ""}${o.razorpayPaymentId ? "<br><strong>Razorpay Payment ID:</strong> " + esc(o.razorpayPaymentId) : ""}</p>
+<table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>
+${o.lines.map((l) => `<tr><td>${esc(l.name)}</td><td>${l.qty}</td><td>${esc(money(l.qty * l.price))}</td></tr>`).join("")}
+</tbody><tfoot><tr><th colspan="2">Total (${esc(o.payment)})</th><th>${esc(money(o.total))}</th></tr></tfoot></table>
+<p><small>${esc(config.location || "Stall No. 16")} · Contact: ${esc(config.contact || "8500282097, 6300192136, 9515319643")}</small></p></body></html>`;
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `LIVE-PAROTTA-Receipt-${num}.html`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+      on: (event: string, cb: (resp: { error?: { description?: string } }) => void) => void;
+    };
+  }
+}
+async function ensureRazorpayScript() {
+  if (window.Razorpay) return;
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]',
+    );
+    if (existing) {
+      const done = () => (window.Razorpay ? resolve() : reject(Error("Unable to load Razorpay Checkout.")));
+      existing.addEventListener("load", done, { once: true });
+      existing.addEventListener("error", () => reject(Error("Unable to load Razorpay Checkout.")), { once: true });
+      setTimeout(() => (window.Razorpay ? resolve() : null), 4000);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => (window.Razorpay ? resolve() : reject(Error("Unable to load Razorpay Checkout.")));
+    script.onerror = () => reject(Error("Unable to load Razorpay Checkout."));
+    document.head.appendChild(script);
+  });
 }
 async function postJson<T = unknown>(url: string, body: object): Promise<T> {
   const response = await fetch(url, {
@@ -550,31 +618,87 @@ async function postJson<T = unknown>(url: string, body: object): Promise<T> {
     throw Error(typeof result?.error === "string" ? result.error : unavailable);
   return result;
 }
-export async function payPayU(current: Recent | { id: string }) {
+export async function payRazorpay(current: Recent | { id: string }) {
   const counter = !("key" in current);
-  const result = counter
+  const created = counter
     ? await api<{
-        payment_url?: string;
-        invoice_number?: string;
-        confirmed?: boolean;
+        paid?: boolean;
+        keyId?: string;
+        amount?: number;
+        currency?: string;
+        orderId?: string;
+        prefill?: { name?: string; contact?: string };
       }>("counterGateway", current)
     : await postJson<{
-        payment_url?: string;
-        invoice_number?: string;
-        confirmed?: boolean;
-      }>("/api/create-order", current);
-  if (result.confirmed) return;
-  if (!result.payment_url) throw Error("PayU payment link is unavailable.");
-  if (counter) {
-    const tab = window.open(
-      result.payment_url,
-      "_blank",
-      "noopener,noreferrer",
-    );
-    if (!tab) window.location.assign(result.payment_url);
-    return;
-  }
-  window.location.assign(result.payment_url);
+        paid?: boolean;
+        keyId?: string;
+        amount?: number;
+        currency?: string;
+        orderId?: string;
+        prefill?: { name?: string; contact?: string };
+      }>("/api/payments/create-order", current);
+  if (created.paid) return;
+  if (!created.keyId || !created.orderId)
+    throw Error("Razorpay checkout could not be initialized.");
+  await ensureRazorpayScript();
+  if (!window.Razorpay) throw Error("Razorpay script failed to initialize.");
+  const RazorpayCtor = window.Razorpay;
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve();
+    };
+    const rzp = new RazorpayCtor({
+      key: created.keyId,
+      amount: created.amount,
+      currency: created.currency || "INR",
+      name: "LIVE PAROTTA",
+      description: "Kerala Specials · Order " + current.id,
+      order_id: created.orderId,
+      prefill: created.prefill || {},
+      theme: { color: "#ef5318" },
+      modal: {
+        ondismiss: () =>
+          finish(Error("Payment window closed before completion. You can retry below.")),
+      },
+      handler: (response: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      }) => {
+        void (async () => {
+          try {
+            if (counter) {
+              await api("counterVerify", {
+                id: current.id,
+                ...response,
+              });
+            } else {
+              await postJson("/api/payments/verify", {
+                ...current,
+                ...response,
+              });
+            }
+            finish();
+          } catch (e) {
+            finish(e instanceof Error ? e : Error("Payment verification failed."));
+          }
+        })();
+      },
+    });
+    rzp.on("payment.failed", (resp) => {
+      finish(
+        Error(
+          resp?.error?.description ||
+            "Payment failed on Razorpay. Please retry.",
+        ),
+      );
+    });
+    rzp.open();
+  });
 }
 export function Track({
   history,
@@ -622,7 +746,7 @@ export function Track({
     void run(async () => {
       setPaying(true);
       try {
-        await payPayU(current);
+        await payRazorpay(current);
       } finally {
         setPaying(false);
         await refresh();
@@ -668,7 +792,7 @@ export function Track({
               {data.method === "online" && data.stage === "Pending payment" && (
                 <>
                   {current.payStatus === "failure" && !error && (
-                    <Notice error="Payment was not completed on PayU. Retry payment below." />
+                    <Notice error="Payment was not completed on Razorpay. Retry payment below." />
                   )}
                   <button
                     className="primary"
@@ -677,7 +801,7 @@ export function Track({
                       void run(async () => {
                         setPaying(true);
                         try {
-                          await payPayU(current);
+                          await payRazorpay(current);
                         } finally {
                           setPaying(false);
                           await refresh();
@@ -686,8 +810,8 @@ export function Track({
                     }
                   >
                     {paying
-                      ? "Opening PayU…"
-                      : `Pay ${money(data.total)} with PayU`}
+                      ? "Opening Razorpay…"
+                      : `Pay ${money(data.total)} with Razorpay`}
                   </button>
                   <button
                     type="button"
@@ -695,10 +819,13 @@ export function Track({
                     disabled={busy || paying}
                     onClick={() =>
                       void run(async () => {
-                        await postJson("/api/verify-payment", {
-                          id: current.id,
-                          key: current.key,
-                        });
+                        const res = await fetch(
+                          `/api/payments/status/${encodeURIComponent(current.id)}?key=${encodeURIComponent(current.key)}`,
+                        );
+                        if (!res.ok) {
+                          const err = await res.json().catch(() => ({}));
+                          throw Error(err?.error || "Unable to check payment status.");
+                        }
                         await refresh();
                       })
                     }

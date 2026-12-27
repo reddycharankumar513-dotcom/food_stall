@@ -1,27 +1,58 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "functions": { "api/stall.ts": { "maxDuration": 60 } },
-  "crons": [{ "path": "/api/stall", "schedule": "0 0 * * *" }],
+  "functions": {
+    "api/stall.ts": {
+      "maxDuration": 60
+    },
+    "api/payments-webhook.ts": {
+      "maxDuration": 30
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/stall",
+      "schedule": "0 0 * * *"
+    }
+  ],
   "rewrites": [
-    { "source": "/admin", "destination": "/index.html" },
-    { "source": "/kitchen", "destination": "/index.html" }
+    {
+      "source": "/api/payments/webhook",
+      "destination": "/api/payments-webhook"
+    },
+    {
+      "source": "/api/payments/:path*",
+      "destination": "/api/stall?__route=/api/payments/:path*"
+    },
+    {
+      "source": "/api/admin/:path*",
+      "destination": "/api/stall?__route=/api/admin/:path*"
+    },
+    {
+      "source": "/api/health",
+      "destination": "/api/stall?__route=/api/health"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/kitchen",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
         {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
         },
-        { "key": "X-Frame-Options", "value": "DENY" },
         {
-          "key": "Permissions-Policy",
-          "value": "microphone=(), geolocation=()"
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains"
         }
       ]
     }

@@ -1,7 +1,7 @@
 export const methods = {
   cash: "Cash at stall",
   upi: "UPI QR",
-  online: "PayU",
+  online: "Razorpay",
 };
 export type Method = keyof typeof methods;
 export const onlineMethods: readonly Method[] = ["online", "cash"];
@@ -191,7 +191,106 @@ export type Order = {
   walkIn: boolean;
   gateway?: string;
   gatewayUrl?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  paymentMethod?: string;
+  fee?: number;
+  tax?: number;
+  settlementId?: string;
+  settlementStatus?: string;
+  refundId?: string;
+  refundAmount?: number;
   expiresAt: number;
+};
+
+export type PaymentRecord = {
+  order: string;
+  orderId?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  customerId?: string;
+  customerName?: string;
+  method: Method;
+  paymentMethod?: string;
+  amount: number;
+  currency: string;
+  status: Payment;
+  verified: boolean;
+  reference: string;
+  receipt?: string;
+  fee?: number;
+  tax?: number;
+  netAmount?: number;
+  refundAmount?: number;
+  refundStatus?: string;
+  settlementId?: string;
+  settlementStatus?: string;
+  paidAt: number;
+  refundedAt?: number;
+  created: number;
+  updated: number;
+};
+
+export type TransactionRecord = {
+  id: string;
+  orderId: string;
+  orderNumber?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  refundId?: string;
+  type: "order_created" | "authorized" | "captured" | "failed" | "refund";
+  method: string;
+  amount: number;
+  currency: string;
+  fee?: number;
+  tax?: number;
+  status: string;
+  created: number;
+};
+
+export type RefundRecord = {
+  id: string;
+  order: string;
+  orderId?: string;
+  paymentId?: string;
+  razorpayOrderId?: string;
+  amount: number;
+  currency: string;
+  status: string;
+  reason?: string;
+  created: number;
+  processedAt?: number;
+  actor: string;
+};
+
+export type SettlementRecord = {
+  id: string;
+  utr: string;
+  amount: number;
+  fees: number;
+  tax: number;
+  status: string;
+  created: number;
+  settledAt?: number;
+};
+
+export type RevenueSummary = {
+  currency: string;
+  totalRevenue: number;
+  todayRevenue: number;
+  successfulTransactions: number;
+  failedTransactions: number;
+  pendingPayments: number;
+  totalRefunds: number;
+  gatewayFees: number;
+  gatewayTax: number;
+  netRevenue: number;
+  pendingSettlements: number;
+  completedSettlements: number;
+  methodBreakdown: { method: string; count: number; amount: number }[];
+  dailySeries: { key: string; label: string; revenue: number; count: number }[];
+  weeklySeries: { key: string; label: string; revenue: number; count: number }[];
+  monthlySeries: { key: string; label: string; revenue: number; count: number }[];
 };
 export const receiptNumber = (order: Pick<Order, "id" | "orderId">) =>
   order.orderId ?? order.id;
@@ -241,11 +340,15 @@ export type Entry = {
   created: number;
 };
 export type Board = Catalog & {
-  payuConfigured: boolean;
+  razorpayConfigured: boolean;
+  razorpayMode?: "test" | "live" | "unconfigured";
   ownerLogin?: boolean;
   me: Staff;
   staff: Staff[];
   orders: Order[];
+  payments?: PaymentRecord[];
+  refunds?: RefundRecord[];
+  settlements?: SettlementRecord[];
   expenses: Expense[];
   partners: Partner[];
   partnerEntries: PartnerEntry[];

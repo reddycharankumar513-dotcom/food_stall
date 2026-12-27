@@ -17,7 +17,22 @@ import {
   place,
   updateOrder,
 } from "./orders.js";
-import { gateway, handleWebhook } from "./payu.js";
+import {
+  createRazorpayOrder,
+  getAdminPayments,
+  getAdminRevenue,
+  getAdminSettlements,
+  getPaymentHistory,
+  getPaymentReceipt,
+  getPaymentStatus,
+  handleRazorpayWebhook,
+  healthCheck,
+  issueRefund,
+  reconcilePayments,
+  verifyRazorpayPayment,
+  type RazorpayTransport,
+} from "./razorpay.js";
+import { razorpayConfig } from "./paymentConfig.js";
 import { ownerRequest, ownerSession } from "./owner.js";
 import * as v from "./validation.js";
 
@@ -37,6 +52,18 @@ const safeCodes = new Set([
   "42P01", // Missing table
 ]);
 
+async function maybeStaff(db: Db, req: IncomingMessage): Promise<Staff | undefined> {
+  if (db.demo) {
+    const me = await db.get<Staff>("users/demo");
+    return me?.active ? me : undefined;
+  }
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+  const uid = token ? await db.staffAuth?.verify(token) : await ownerSession(db, req);
+  if (!uid) return undefined;
+  const me = await db.get<Staff>("users/" + uid);
+  return me?.active ? me : undefined;
+}
+
 async function getStaff(db: Db, req: IncomingMessage) {
   let id = "demo";
   if (!db.demo) {
@@ -51,11 +78,13 @@ async function getStaff(db: Db, req: IncomingMessage) {
   check(me?.active, "No active staff access.", 403);
   return me;
 }
+
 async function throttle(
   db: Db,
   req: IncomingMessage,
   action: string,
   now: number,
+  maxHits = action === "owner" ? 6 : 30,
 ) {
   if (db.demo) return;
   const host =
@@ -71,18 +100,20 @@ async function throttle(
         ? counter
         : { start: now, hits: 0 };
     check(
-      item.hits++ < (action === "owner" ? 6 : 30),
+      item.hits++ < maxHits,
       "Please wait a minute and try again.",
       429,
     );
     t.put(path, item);
   });
 }
+
 async function handle(
   db: Db,
   req: IncomingMessage,
   res: ServerResponse,
   input: unknown,
+  transport?: RazorpayTransport,
 ) {
   const now = Date.now();
   const { action } = v.action.parse(input);
@@ -154,18 +185,27 @@ async function handle(
       return { ...o, key: receipt?.key };
     }
     case "gateway":
+      return createRazorpayOrder(db, input, now, undefined, transport);
     case "verify":
-      return gateway(db, action, input, undefined, requestOrigin(req));
+      return verifyRazorpayPayment(db, input, now, undefined, transport);
   }
   const me = await getStaff(db, req);
   if (action === "board")
     return board(db, me, !!(input as { kitchen?: boolean }).kitchen);
   if (action === "change") {
+    const parsed = v.change.parse(input);
+    if (parsed.op === "refund") {
+      return (await issueRefund(db, { orderId: parsed.id }, now, me, transport)).order;
+    }
     await updateOrder(db, input, now, me);
     return { ok: true };
   }
-  if (["counterGateway", "counterVerify", "reconcile"].includes(action))
-    return gateway(db, action, input, me, requestOrigin(req));
+  if (action === "counterGateway")
+    return createRazorpayOrder(db, input, now, me, transport);
+  if (action === "counterVerify")
+    return verifyRazorpayPayment(db, input, now, me, transport);
+  if (action === "reconcile")
+    return reconcilePayments(db, input, now, me, transport);
   if (action === "proof") {
     check(me.role !== "kitchen", "Access denied.", 403);
     return db.get("proofs/" + v.getId.parse(input).id);
@@ -180,26 +220,62 @@ async function handle(
     return uid;
   });
 }
-function requestOrigin(req: IncomingMessage) {
-  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "")
-    .split(",")[0]
-    .trim();
-  if (!host) return "";
-  const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
-    .split(",")[0]
-    .trim();
-  const proto =
-    forwardedProto ||
-    (/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(host) ? "http" : "https");
-  return `${proto}://${host}`;
+
+function allowedOrigin(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const originHost = new URL(origin).host;
+    if (originHost === req.headers.host) return true;
+    const cfg = razorpayConfig();
+    if (cfg.appUrl && new URL(cfg.appUrl).host === originHost) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+async function readBody(
+  req: IncomingMessage & { body?: unknown },
+  rawOnly: boolean,
+) {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === "string") {
+      return { rawBody: req.body, body: rawOnly ? undefined : JSON.parse(req.body) };
+    }
+    if (Buffer.isBuffer(req.body)) {
+      const str = req.body.toString("utf8");
+      return { rawBody: str, body: rawOnly ? undefined : JSON.parse(str) };
+    }
+    return {
+      rawBody: JSON.stringify(req.body),
+      body: req.body,
+    };
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const data of req) {
+    size += data.length;
+    check(size <= 850000, "Request too large.", 413);
+    chunks.push(data);
+  }
+  const rawBody = Buffer.concat(chunks).toString("utf8");
+  return {
+    rawBody,
+    body: rawOnly ? undefined : rawBody ? JSON.parse(rawBody) : {},
+  };
 }
 
 export type ApiRoute =
   | "create-order"
   | "verify-payment"
-  | "payu-webhook"
-  | "payu-return";
-export function api(local?: Db, fixedRoute?: ApiRoute) {
+  | "payments-webhook";
+
+export function api(
+  local?: Db,
+  fixedRoute?: ApiRoute,
+  transport?: RazorpayTransport,
+) {
   const connection = postgresConfig();
   const menuOnly =
     !local &&
@@ -216,6 +292,7 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
     if (connection) return postgres(connection);
     return firebase().store;
   }
+
   return async (
     req: IncomingMessage & { body?: unknown },
     res: ServerResponse,
@@ -225,32 +302,18 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
     try {
       const url = new URL(req.url || "/", "http://localhost");
       const photoId = url.searchParams.get("photo");
-      const route =
-        fixedRoute ??
-        (url.pathname === "/api/create-order"
-          ? "create-order"
-          : url.pathname === "/api/verify-payment"
-            ? "verify-payment"
-            : url.pathname === "/api/payu-webhook"
-              ? "payu-webhook"
-              : url.pathname === "/api/payu-return"
-                ? "payu-return"
-                : undefined);
-      if (route === "payu-return") {
-        const id = url.searchParams.get("id") || "";
-        const key = url.searchParams.get("key") || "";
-        const status = url.searchParams.get("status") || "";
-        const walkIn = url.searchParams.get("walkIn") === "1";
-        const q = new URLSearchParams();
-        if (v.getId.safeParse({ id }).success) q.set("payu_id", id);
-        if (!walkIn && key) q.set("payu_key", key);
-        if (status) q.set("payu_status", status);
-        const dest = (walkIn ? "/admin" : "/") + (q.toString() ? "?" + q.toString() : "");
-        res.statusCode = 302;
-        res.setHeader("Location", dest);
-        res.end();
-        return;
+      const rewritten = url.searchParams.get("__route");
+      const routePath = rewritten || url.pathname;
+      const isWebhook =
+        fixedRoute === "payments-webhook" ||
+        routePath === "/api/payments/webhook";
+
+      if (req.headers.origin && !isWebhook) {
+        check(allowedOrigin(req), "Invalid origin.", 403);
+        res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
+        res.setHeader("Vary", "Origin");
       }
+
       if (req.method === "GET" && photoId && /^[0-9a-f]{64}$/.test(photoId)) {
         const db = await database();
         const value = (await db.get<{ value: string }>("photos/" + photoId))
@@ -263,72 +326,174 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
         res.end(Buffer.from(bytes, "base64"));
         return;
       }
+
       if (
         req.method === "GET" &&
+        routePath === "/api/stall" &&
         process.env.CRON_SECRET &&
         req.headers.authorization === "Bearer " + process.env.CRON_SECRET
       ) {
-        await expire(await database(), Date.now());
+        const db = await database();
+        await expire(db, Date.now());
         res.end('{"ok":true}');
         return;
       }
+
+      const now = Date.now();
+
+      // GET /api/health
+      if (req.method === "GET" && routePath === "/api/health") {
+        if (menuOnly) {
+          res.statusCode = 503;
+          res.end(
+            JSON.stringify({
+              ok: false,
+              timestamp: now,
+              database: { ok: false, error: "Stall database not configured." },
+              gateway: {
+                provider: razorpayConfig().provider,
+                mode: razorpayConfig().mode,
+                configured: razorpayConfig().keyFormatValid,
+                webhookConfigured: razorpayConfig().webhookConfigured,
+                apiReachable: false,
+              },
+            }),
+          );
+          return;
+        }
+        const db = await database();
+        const report = await healthCheck(db, now, transport);
+        if (!report.ok) res.statusCode = 503;
+        res.end(JSON.stringify(report));
+        return;
+      }
+
+      // GET /api/payments/status/:orderId
+      const statusMatch = /^\/api\/payments\/status\/([a-zA-Z0-9_-]{1,128})$/.exec(
+        routePath,
+      );
+      if (req.method === "GET" && statusMatch) {
+        const db = await database();
+        const me = await maybeStaff(db, req);
+        const key = url.searchParams.get("key") || undefined;
+        const result = await getPaymentStatus(
+          db,
+          statusMatch[1],
+          key,
+          me,
+          transport,
+        );
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      // GET /api/payments/history
+      if (req.method === "GET" && routePath === "/api/payments/history") {
+        const db = await database();
+        const me = await maybeStaff(db, req);
+        const key = url.searchParams.get("key") || undefined;
+        const mobile = url.searchParams.get("mobile") || undefined;
+        if (!me && !key && !mobile) {
+          throw new Problem("Provide key, mobile, or staff sign-in.", 401);
+        }
+        const result = await getPaymentHistory(db, { key, mobile, actor: me });
+        res.end(JSON.stringify({ payments: result }));
+        return;
+      }
+
+      // GET /api/payments/receipt/:paymentId
+      const receiptMatch = /^\/api\/payments\/receipt\/([a-zA-Z0-9_-]{1,128})$/.exec(
+        routePath,
+      );
+      if (req.method === "GET" && receiptMatch) {
+        const db = await database();
+        const me = await maybeStaff(db, req);
+        const key = url.searchParams.get("key") || undefined;
+        const result = await getPaymentReceipt(db, receiptMatch[1], key, me);
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      // Admin GET routes
+      if (req.method === "GET" && routePath === "/api/admin/payments") {
+        const db = await database();
+        const me = await getStaff(db, req);
+        res.end(JSON.stringify(await getAdminPayments(db, me)));
+        return;
+      }
+      if (req.method === "GET" && routePath === "/api/admin/revenue") {
+        const db = await database();
+        const me = await getStaff(db, req);
+        res.end(JSON.stringify(await getAdminRevenue(db, now, me)));
+        return;
+      }
+      if (req.method === "GET" && routePath === "/api/admin/settlements") {
+        const db = await database();
+        const me = await getStaff(db, req);
+        const sync = url.searchParams.get("sync") === "1";
+        res.end(JSON.stringify(await getAdminSettlements(db, me, sync, transport)));
+        return;
+      }
+
+      // POST routes
       const contentType = String(req.headers["content-type"] || "");
       check(
         req.method === "POST" &&
-          (route === "payu-webhook" ||
-            contentType.startsWith("application/json")),
+          (isWebhook || contentType.startsWith("application/json")),
         "Expected a JSON request.",
         405,
       );
-      if (req.headers.origin && route !== "payu-webhook")
-        check(
-          new URL(req.headers.origin).host === req.headers.host,
-          "Invalid origin.",
-          403,
-        );
-      let rawBody = "";
-      let body = req.body;
-      if (!body) {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        for await (const data of req) {
-          size += data.length;
-          check(size <= 850000, "Request too large.", 413);
-          chunks.push(data);
-        }
-        rawBody = Buffer.concat(chunks).toString();
-        if (route !== "payu-webhook") body = JSON.parse(rawBody);
-      } else if (route === "payu-webhook") {
-        rawBody =
-          typeof body === "string"
-            ? body
-            : new URLSearchParams(
-                Object.entries(body as Record<string, string>),
-              ).toString();
-      }
+
+      const { rawBody, body } = await readBody(req, isWebhook);
       let result: unknown;
-      if (route === "payu-webhook") {
-        result = await handleWebhook(await database(), rawBody, contentType);
-      } else if (route === "create-order") {
+
+      if (isWebhook) {
         const db = await database();
-        await throttle(db, req, "gateway", Date.now());
-        result = await gateway(
+        await throttle(db, req, "webhook", now, 120);
+        const signature = String(req.headers["x-razorpay-signature"] || "");
+        const eventId = String(req.headers["x-razorpay-event-id"] || "");
+        result = await handleRazorpayWebhook(
           db,
-          "gateway",
-          body,
-          undefined,
-          requestOrigin(req),
+          rawBody,
+          signature,
+          eventId,
+          now,
+          transport,
         );
-      } else if (route === "verify-payment") {
+      } else if (
+        fixedRoute === "create-order" ||
+        routePath === "/api/create-order" ||
+        routePath === "/api/payments/create-order"
+      ) {
         const db = await database();
-        await throttle(db, req, "verify", Date.now());
-        const order = await gateway(db, "verify", body);
+        await throttle(db, req, "gateway", now);
+        const me = await maybeStaff(db, req);
+        result = await createRazorpayOrder(db, body, now, me, transport);
+      } else if (
+        fixedRoute === "verify-payment" ||
+        routePath === "/api/verify-payment" ||
+        routePath === "/api/payments/verify"
+      ) {
+        const db = await database();
+        await throttle(db, req, "verify", now);
+        const me = await maybeStaff(db, req);
+        const order = await verifyRazorpayPayment(db, body, now, me, transport);
         result = { ok: true, verified: true, order };
+      } else if (routePath === "/api/payments/refund") {
+        const db = await database();
+        await throttle(db, req, "refund", now);
+        const me = await getStaff(db, req);
+        result = await issueRefund(db, body, now, me, transport);
+      } else if (routePath === "/api/admin/payments/reconcile") {
+        const db = await database();
+        await throttle(db, req, "reconcile", now);
+        const me = await getStaff(db, req);
+        result = await reconcilePayments(db, body, now, me, transport);
       } else {
         result =
           menuOnly && v.action.parse(body).action === "catalog"
             ? closedCatalog()
-            : await handle(await database(), req, res, body);
+            : await handle(await database(), req, res, body, transport);
       }
       res.end(JSON.stringify(result ?? {}));
     } catch (error) {
@@ -348,11 +513,9 @@ export function api(local?: Db, fixedRoute?: ApiRoute) {
           error:
             error instanceof Problem
               ? error.message
-              : error instanceof ZodError
-                ? error.issues[0].message
-                : invalid
-                  ? "Invalid request."
-                  : "The stall service is unavailable. Please try again.",
+              : invalid
+                ? "Please check what you entered and try again."
+                : "Something went wrong on our end. Please try again.",
         }),
       );
     }

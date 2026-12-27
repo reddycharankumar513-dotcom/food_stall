@@ -3,17 +3,56 @@ import type { Db } from "./store.js";
 export const cleanEnv = (value?: string) =>
   value?.trim().replace(/^(['"])(.*)\1$/, "$2").trim() ?? "";
 
-export const payuConfig = () => {
-  const env = cleanEnv(process.env.PAYU_ENV).toLowerCase();
+export type RazorpayMode = "test" | "live" | "unconfigured";
+
+export const razorpayConfig = () => {
+  const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+  const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
+  const webhookSecret = cleanEnv(process.env.RAZORPAY_WEBHOOK_SECRET);
+  const currency = (cleanEnv(process.env.PAYMENT_CURRENCY) || "INR").toUpperCase();
+  const provider = (cleanEnv(process.env.PAYMENT_PROVIDER) || "razorpay").toLowerCase();
+  const appUrl = cleanEnv(process.env.APP_URL) || "https://food-hub-omega-gold.vercel.app/";
+  const mode: RazorpayMode = keyId.startsWith("rzp_live_")
+    ? "live"
+    : keyId.startsWith("rzp_test_")
+      ? "test"
+      : "unconfigured";
+  const keyFormatValid = mode !== "unconfigured" && keySecret.length >= 10;
+
   return {
-    clientId: cleanEnv(process.env.PAYU_CLIENT_ID),
-    clientSecret: cleanEnv(process.env.PAYU_CLIENT_SECRET),
-    merchantId: cleanEnv(process.env.PAYU_MERCHANT_ID),
-    env: env === "uat" || env === "test" ? ("uat" as const) : ("prod" as const),
+    keyId,
+    keySecret,
+    webhookSecret,
+    currency,
+    provider,
+    appUrl,
+    mode,
+    keyFormatValid,
+    webhookConfigured: webhookSecret.length >= 12,
   };
 };
 
+export const assertRazorpayEnv = () => {
+  const cfg = razorpayConfig();
+  const missing: string[] = [];
+  if (!cfg.keyId) missing.push("RAZORPAY_KEY_ID");
+  if (!cfg.keySecret) missing.push("RAZORPAY_KEY_SECRET");
+  if (cfg.provider !== "razorpay") {
+    throw new Error(`Unsupported PAYMENT_PROVIDER (${cfg.provider}); expected razorpay.`);
+  }
+  if (cfg.currency !== "INR") {
+    throw new Error(`Unsupported PAYMENT_CURRENCY (${cfg.currency}); expected INR.`);
+  }
+  if (missing.length > 0) {
+    throw new Error(`Missing required Razorpay environment variable(s): ${missing.join(", ")}`);
+  }
+  if (!cfg.keyFormatValid) {
+    throw new Error("RAZORPAY_KEY_ID must start with rzp_test_ or rzp_live_ and RAZORPAY_KEY_SECRET must be valid.");
+  }
+  return cfg;
+};
+
 export const gatewayEnabled = (_db?: Db) => {
-  const { clientId, clientSecret, merchantId } = payuConfig();
-  return !!clientId && !!clientSecret && !!merchantId;
+  const cfg = razorpayConfig();
+  return cfg.provider === "razorpay" && cfg.keyFormatValid;
 };

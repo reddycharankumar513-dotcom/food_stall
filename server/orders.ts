@@ -63,17 +63,35 @@ export function setItem(t: Tx, item: Item) {
   t.put(itemPath(item.id, item.addon), item);
   t.put("inventory/" + item.id, { id: item.id, stock: item.stock });
 }
-function record(t: Tx, o: Order, actor: string, event: string) {
+export function record(t: Tx, o: Order, actor: string, event: string) {
   const id = randomUUID();
   t.put("orders/" + o.id, o);
   t.put("payments/" + o.id, {
     order: o.id,
     ...(o.orderId && { orderId: o.orderId }),
+    ...(o.razorpayOrderId && { razorpayOrderId: o.razorpayOrderId }),
+    ...(o.razorpayPaymentId && { razorpayPaymentId: o.razorpayPaymentId }),
+    customerId: o.mobile || o.id,
+    customerName: o.name,
     method: o.method,
+    paymentMethod: o.paymentMethod || o.method,
     amount: o.total,
+    currency: "INR",
     status: o.payment,
+    verified: o.payment === "Paid" || o.payment === "Refunded",
     reference: o.reference,
+    receipt: o.orderId ?? o.id,
+    fee: o.fee ?? 0,
+    tax: o.tax ?? 0,
+    netAmount: Math.max(0, o.total - (o.fee ?? 0) - (o.tax ?? 0)),
+    refundAmount: o.refundAmount ?? (o.payment === "Refunded" ? o.total : 0),
+    refundStatus: o.payment === "Refunded" ? "processed" : undefined,
+    ...(o.settlementId && { settlementId: o.settlementId }),
+    ...(o.settlementStatus && { settlementStatus: o.settlementStatus }),
     paidAt: o.paidAt,
+    refundedAt: o.refundedAt,
+    created: o.created,
+    updated: o.updated,
   });
   t.put("order_events/" + id, {
     id,
@@ -301,7 +319,7 @@ export async function place(
       check(
         (b.method === "online" && s.online && gatewayEnabled(db)) ||
           (b.method === "cash" && s.cash),
-        "Online orders only accept PayU or Cash at stall.",
+        "Online orders only accept Razorpay or Cash at stall.",
       );
     }
     check(!s.pickupRequired || b.pickup, "Choose a pickup time.");
@@ -355,7 +373,17 @@ export async function updateOrder(
   input: unknown,
   now: number,
   actor: Staff,
-  verifiedGateway?: { gateway: string; reference: string },
+  verifiedGateway?: {
+    gateway: string;
+    reference: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    paymentMethod?: string;
+    fee?: number;
+    tax?: number;
+    settlementId?: string;
+    settlementStatus?: string;
+  },
 ) {
   const { id: reference, op, code } = v.change.parse(input);
   const kitchen = ["start", "ready", "complete", "collect"].includes(op);
@@ -379,6 +407,18 @@ export async function updateOrder(
       if (o.payment === "Paid" && o.reference === verifiedGateway.reference)
         return order;
       o.reference = verifiedGateway.reference;
+      if (verifiedGateway.razorpayOrderId)
+        o.razorpayOrderId = verifiedGateway.razorpayOrderId;
+      if (verifiedGateway.razorpayPaymentId)
+        o.razorpayPaymentId = verifiedGateway.razorpayPaymentId;
+      if (verifiedGateway.paymentMethod)
+        o.paymentMethod = verifiedGateway.paymentMethod;
+      if (typeof verifiedGateway.fee === "number") o.fee = verifiedGateway.fee;
+      if (typeof verifiedGateway.tax === "number") o.tax = verifiedGateway.tax;
+      if (verifiedGateway.settlementId)
+        o.settlementId = verifiedGateway.settlementId;
+      if (verifiedGateway.settlementStatus)
+        o.settlementStatus = verifiedGateway.settlementStatus;
     }
     if (op === "approve") {
       if (o.payment === "Paid" && o.method !== "online") return order;

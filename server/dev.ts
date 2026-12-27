@@ -50,13 +50,14 @@ server.on("request", (req, res) => {
     res.writeHead(403).end();
     return;
   }
-  const path = req.url?.split("?")[0];
+  const path = req.url?.split("?")[0] || "";
   if (
     path === "/api/stall" ||
     path === "/api/create-order" ||
     path === "/api/verify-payment" ||
-    path === "/api/payu-webhook" ||
-    path === "/api/payu-return"
+    path === "/api/health" ||
+    path.startsWith("/api/payments/") ||
+    path.startsWith("/api/admin/")
   )
     void endpoint(req, res);
   else ui(req, res);

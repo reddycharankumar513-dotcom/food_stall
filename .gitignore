@@ -9,3 +9,6 @@ dist/
 *serviceAccount*.json
 coverage/
 *.tsbuildinfo
+
+.vercel
+.env*

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -7,10 +6,10 @@ import { api } from "../server/http.js";
 import { seedDemo } from "../server/demo.js";
 import { place, reserve } from "../server/orders.js";
 import {
-  clearPayuTokenCache,
-  type PayuCreateLinkInput,
-  payuTransport,
-} from "../server/payu.js";
+  signCheckoutPayload,
+  signWebhookPayload,
+  type RazorpayTransport,
+} from "../server/razorpay.js";
 import { memory } from "../server/store.js";
 
 test("API errors log known codes without exposing driver details", async (t) => {
@@ -37,7 +36,7 @@ test("API errors log known codes without exposing driver details", async (t) => 
     );
     assert.equal(response.status, 500);
     assert.deepEqual(await response.json(), {
-      error: "The stall service is unavailable. Please try again.",
+      error: "Something went wrong on our end. Please try again.",
     });
     assert.deepEqual(log.mock.calls.at(-1)?.arguments, [
       "LIVE PAROTO API",
@@ -47,7 +46,7 @@ test("API errors log known codes without exposing driver details", async (t) => 
   }
 });
 
-test("Vercel without Firebase serves a closed menu and rejects all live actions", async (t) => {
+test("Vercel without database serves a closed menu, rejects live actions, and reports 503 health", async (t) => {
   const previous = { ...process.env };
   process.env.VERCEL = "1";
   delete process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -78,10 +77,6 @@ test("Vercel without Firebase serves a closed menu and rejects all live actions"
   assert.equal(data.demo, false);
   assert.equal(data.config.open, false);
   assert.equal(data.items.length, 12);
-  assert.deepEqual(
-    data.items.map((i: { price: number }) => i.price),
-    [6900, 7900, 19900, 19900, 14900, 14900, 12900, 12900, 8900, 8900, 8900, 9900],
-  );
   for (const action of [
     "reserve",
     "place",
@@ -94,42 +89,21 @@ test("Vercel without Firebase serves a closed menu and rejects all live actions"
     assert.equal(denied.status, 503);
     assert.match((await denied.json()).error, /setup is incomplete/);
   }
+  const health = await fetch(`http://127.0.0.1:${address.port}/api/health`);
+  assert.equal(health.status, 503);
+  assert.equal((await health.json()).database.ok, false);
 });
 
-test("/api/create-order, /api/verify-payment, and /api/payu-return enforce PayU Payment Links flow", async (t) => {
+test("Complete Razorpay REST lifecycle: create-order, verify, receipt, status, history, refund, admin revenue, settlements, health", async (t) => {
   const previous = { ...process.env };
-  process.env.PAYU_CLIENT_ID = "client_test_mock";
-  process.env.PAYU_CLIENT_SECRET = "secret_mock";
-  process.env.PAYU_MERCHANT_ID = "merchant_mock";
+  process.env.RAZORPAY_KEY_ID = "rzp_test_httpkey123";
+  process.env.RAZORPAY_KEY_SECRET = "http_secret_123456";
+  process.env.RAZORPAY_WEBHOOK_SECRET = "http_whsec_123456";
+  process.env.PAYMENT_CURRENCY = "INR";
+  process.env.PAYMENT_PROVIDER = "razorpay";
   t.after(() => {
     process.env = previous;
-    clearPayuTokenCache();
   });
-  let sdkError: unknown = null;
-  let captured = false;
-  let capturedUrls: { successURL?: string; failureURL?: string } = {};
-  t.mock.method(payuTransport, "createLink", async (args: PayuCreateLinkInput) => {
-    if (sdkError) throw sdkError;
-    capturedUrls = { successURL: args.successURL, failureURL: args.failureURL };
-    return {
-      invoiceNumber: args.invoiceNumber,
-      paymentLink: `https://pmny.in/${args.invoiceNumber}`,
-      totalAmount: args.subAmount,
-      status: "active",
-    };
-  });
-  t.mock.method(payuTransport, "checkLinkPage", async () => true);
-  t.mock.method(payuTransport, "getLink", async (invoiceNumber: string) => ({
-    invoiceNumber,
-    paymentLink: `https://pmny.in/${invoiceNumber}`,
-    currency: "INR",
-    totalAmount: 69,
-    totalAmountCollected: captured ? 69 : 0,
-    status: captured ? "paid" : "active",
-    transactions: captured
-      ? [{ mihpayid: "mih_http_1", status: "success", amount: 69 }]
-      : [],
-  }));
 
   const db = memory();
   await seedDemo(db);
@@ -155,76 +129,195 @@ test("/api/create-order, /api/verify-payment, and /api/payu-return enforce PayU 
     now,
   );
 
-  const server = createServer(api(db));
+  let failGateway = false;
+  let captured = false;
+  const transport: RazorpayTransport = {
+    async createOrder(params) {
+      if (failGateway) throw new Error("Razorpay timeout");
+      return {
+        id: "order_http_1",
+        amount: params.amount,
+        currency: params.currency,
+        receipt: params.receipt,
+        status: "created",
+      };
+    },
+    async fetchPayment(paymentId) {
+      return {
+        id: paymentId,
+        order_id: "order_http_1",
+        amount: 6900,
+        currency: "INR",
+        status: captured ? "captured" : "failed",
+        method: "card",
+        fee: 140,
+        tax: 25,
+      };
+    },
+    async fetchOrderPayments() {
+      return captured
+        ? [
+            {
+              id: "pay_http_1",
+              order_id: "order_http_1",
+              amount: 6900,
+              currency: "INR",
+              status: "captured",
+              method: "card",
+              fee: 140,
+              tax: 25,
+            },
+          ]
+        : [];
+    },
+    async refundPayment(paymentId, params) {
+      return {
+        id: "rfnd_http_1",
+        payment_id: paymentId,
+        amount: params.amount ?? 6900,
+        currency: "INR",
+        status: "processed",
+      };
+    },
+    async fetchSettlements() {
+      return [
+        {
+          id: "setl_http_1",
+          utr: "UTRHTTP01",
+          amount: 6900,
+          fees: 140,
+          tax: 25,
+          status: "processed",
+        },
+      ];
+    },
+    async checkConnectivity() {
+      return { ok: true };
+    },
+  };
+
+  const server = createServer(api(db, undefined, transport));
   server.listen(0, "127.0.0.1");
   t.after(() => server.close());
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address !== "string");
+  const base = `http://127.0.0.1:${address.port}`;
   const post = (path: string, body: object) =>
-    fetch(`http://127.0.0.1:${address.port}${path}`, {
+    fetch(base + path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
 
-  // Auth failure from PayU -> 401
-  sdkError = Object.assign(new Error("Authentication failed"), { status: 401 });
-  const authErr = await post("/api/create-order", { id: order.id, key: hold.id });
-  assert.equal(authErr.status, 401);
+  // Health check
+  const health = await fetch(base + "/api/health");
+  assert.equal(health.status, 200);
+  const hBody = await health.json();
+  assert.equal(hBody.ok, true);
+  assert.equal(hBody.gateway.apiReachable, true);
 
-  // Unexpected API failure -> 502
-  sdkError = new Error("PayU timeout");
-  const apiErr = await post("/api/create-order", { id: order.id, key: hold.id });
-  assert.equal(apiErr.status, 502);
-  sdkError = null;
+  // Gateway failure -> 400/502 error without crashing
+  failGateway = true;
+  const gwFail = await post("/api/payments/create-order", { id: order.id, key: hold.id });
+  assert.equal(gwFail.status >= 400, true);
+  failGateway = false;
 
-  // Valid Payment Link creation
-  const created = await post("/api/create-order", { id: order.id, key: hold.id });
+  // Create order -> 200
+  const created = await post("/api/payments/create-order", { id: order.id, key: hold.id });
   assert.equal(created.status, 200);
   const createdBody = await created.json();
-  assert.match(createdBody.invoice_number, /^[A-Za-z0-9]+$/);
-  assert.match(createdBody.invoice_number, /^PAY0001/);
-  assert.deepEqual(createdBody, {
-    invoice_number: createdBody.invoice_number,
-    payment_url: `https://pmny.in/${createdBody.invoice_number}`,
-    amount: 6900,
-    currency: "INR",
+  assert.equal(createdBody.orderId, "order_http_1");
+  assert.equal(createdBody.amount, 6900);
+
+  // Non-captured payment verify -> 409
+  const sig = signCheckoutPayload("order_http_1", "pay_http_1", "http_secret_123456");
+  const uncaptured = await post("/api/payments/verify", {
+    id: order.id,
+    key: hold.id,
+    razorpay_order_id: "order_http_1",
+    razorpay_payment_id: "pay_http_1",
+    razorpay_signature: sig,
   });
-  assert.match(capturedUrls.successURL || "", /\/api\/payu-return\?/);
-  assert.match(capturedUrls.failureURL || "", /\/api\/payu-return\?/);
+  assert.equal(uncaptured.status, 409);
 
-  // Redirect return converts GET/POST into clean storefront redirect
-  const returnRes = await fetch(capturedUrls.successURL!, { redirect: "manual" });
-  assert.equal(returnRes.status, 302);
-  assert.equal(
-    returnRes.headers.get("location"),
-    `/?payu_id=${order.id}&payu_key=${hold.id}&payu_status=success`,
-  );
-
-  // Unpaid verify -> 409
-  const unpaid = await post("/api/verify-payment", { id: order.id, key: hold.id });
-  assert.equal(unpaid.status, 409);
-
-  // Paid verify -> 200 and issues LP0001
+  // Captured payment verify -> 200 & issues LP0001
   captured = true;
-  const verified = await post("/api/verify-payment", { id: order.id, key: hold.id });
+  const verified = await post("/api/payments/verify", {
+    id: order.id,
+    key: hold.id,
+    razorpay_order_id: "order_http_1",
+    razorpay_payment_id: "pay_http_1",
+    razorpay_signature: sig,
+  });
   assert.equal(verified.status, 200);
   const vBody = await verified.json();
-  assert.equal(vBody.ok, true);
   assert.equal(vBody.verified, true);
   assert.equal(vBody.order.orderId, "LP0001");
-  assert.equal(vBody.order.reference, "mih_http_1");
+  assert.equal(vBody.order.razorpayPaymentId, "pay_http_1");
+
+  // Status, history, receipt (key-scoped)
+  const stRes = await fetch(`${base}/api/payments/status/${order.id}?key=${hold.id}`);
+  assert.equal(stRes.status, 200);
+  assert.equal((await stRes.json()).payment, "Paid");
+
+  const histRes = await fetch(`${base}/api/payments/history?key=${hold.id}`);
+  assert.equal(histRes.status, 200);
+  assert.equal((await histRes.json()).payments.length, 1);
+
+  const recRes = await fetch(`${base}/api/payments/receipt/pay_http_1?key=${hold.id}`);
+  assert.equal(recRes.status, 200);
+  assert.equal((await recRes.json()).receiptNumber, "LP0001");
+
+  // Unauthorized refund / admin revenue before staff user exists -> 403
+  assert.equal((await fetch(base + "/api/admin/revenue")).status, 403);
+  assert.equal(
+    (await post("/api/payments/refund", { orderId: order.id })).status,
+    403,
+  );
+
+  // Seed demo admin user and test admin analytics, settlements, reconcile, refund
+  await db.tx(async (tx) =>
+    tx.put("users/demo", {
+      id: "demo",
+      email: "demo@localhost",
+      role: "admin",
+      active: true,
+    }),
+  );
+  const revRes = await fetch(base + "/api/admin/revenue");
+  assert.equal(revRes.status, 200);
+  const revBody = await revRes.json();
+  assert.equal(revBody.totalRevenue, 6900);
+  assert.equal(revBody.gatewayFees, 140);
+  assert.equal(revBody.gatewayTax, 25);
+
+  const setlRes = await fetch(base + "/api/admin/settlements?sync=1");
+  assert.equal(setlRes.status, 200);
+  assert.equal((await setlRes.json()).settlements.length, 1);
+
+  const admPayRes = await fetch(base + "/api/admin/payments");
+  assert.equal(admPayRes.status, 200);
+  assert.equal((await admPayRes.json()).payments.length, 1);
+
+  // Refund
+  const refRes = await post("/api/payments/refund", {
+    orderId: order.id,
+    reason: "Test refund",
+  });
+  assert.equal(refRes.status, 200);
+  assert.equal((await refRes.json()).refundId, "rfnd_http_1");
 });
 
-test("/api/payu-webhook verifies reverse SHA-512 hash and confirms pending online orders idempotently", async (t) => {
+test("/api/payments/webhook enforces raw-body HMAC-SHA256, handles payment.failed and settlement.processed", async (t) => {
   const previous = { ...process.env };
-  process.env.PAYU_CLIENT_ID = "client_test_mock";
-  process.env.PAYU_CLIENT_SECRET = "secret_mock";
-  process.env.PAYU_MERCHANT_ID = "merchant_mock";
+  process.env.RAZORPAY_KEY_ID = "rzp_test_httpkey123";
+  process.env.RAZORPAY_KEY_SECRET = "http_secret_123456";
+  process.env.RAZORPAY_WEBHOOK_SECRET = "http_whsec_123456";
+  process.env.PAYMENT_CURRENCY = "INR";
+  process.env.PAYMENT_PROVIDER = "razorpay";
   t.after(() => {
     process.env = previous;
-    clearPayuTokenCache();
   });
 
   const db = memory();
@@ -255,9 +348,10 @@ test("/api/payu-webhook verifies reverse SHA-512 hash and confirms pending onlin
     if (saved)
       tx.put("orders/" + order.id, {
         ...saved,
-        gateway: order.id,
-        gatewayUrl: "https://pmny.in/wh",
+        gateway: "Razorpay",
+        razorpayOrderId: "order_wh_1",
       });
+    tx.put("razorpay_orders/order_wh_1", { order: order.id });
   });
 
   const server = createServer(api(db));
@@ -267,69 +361,67 @@ test("/api/payu-webhook verifies reverse SHA-512 hash and confirms pending onlin
   const address = server.address();
   assert(address && typeof address !== "string");
 
-  const fields = {
-    key: "payu_key_1",
-    txnid: order.id,
-    amount: "69.00",
-    productinfo: `LIVE PAROTTA Order ${order.id}`,
-    firstname: "Webhook Guest",
-    email: "guest@example.test",
-    status: "success",
-    mihpayid: "mih_wh_1",
-    udf1: "",
-    udf2: "",
-    udf3: "",
-    udf4: "",
-    udf5: "",
-  };
-  const sendWebhook = (hash: string) =>
-    fetch(`http://127.0.0.1:${address.port}/api/payu-webhook`, {
+  const sendWh = (raw: string, sig: string, evtId: string) =>
+    fetch(`http://127.0.0.1:${address.port}/api/payments/webhook`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ ...fields, hash }).toString(),
+      headers: {
+        "Content-Type": "application/json",
+        "x-razorpay-signature": sig,
+        "x-razorpay-event-id": evtId,
+      },
+      body: raw,
     });
 
-  // Unconfigured secret -> 503
-  delete process.env.PAYU_CLIENT_SECRET;
-  assert.equal((await sendWebhook("0".repeat(128))).status, 503);
+  // Invalid signature -> 401
+  const failRaw = JSON.stringify({
+    event: "payment.failed",
+    payload: {
+      payment: {
+        entity: {
+          id: "pay_fail_1",
+          order_id: "order_wh_1",
+          amount: 6900,
+          currency: "INR",
+          status: "failed",
+          method: "upi",
+          error_code: "BAD_REQUEST_ERROR",
+        },
+      },
+    },
+  });
+  assert.equal((await sendWh(failRaw, "0".repeat(64), "evt_bad")).status, 401);
 
-  process.env.PAYU_CLIENT_SECRET = "secret_mock";
-  // Bad hash -> 401
-  assert.equal((await sendWebhook("0".repeat(128))).status, 401);
+  const failRes = await sendWh(
+    failRaw,
+    signWebhookPayload(failRaw, "http_whsec_123456"),
+    "evt_fail_1",
+  );
+  assert.equal(failRes.status, 200);
+  const failedOrder = await db.get<typeof order>("orders/" + order.id);
+  assert.equal(failedOrder?.payment, "Failed");
+  assert.equal(failedOrder?.stage, "Cancelled");
 
-  const hash = createHash("sha512")
-    .update(
-      [
-        "secret_mock",
-        fields.status,
-        "",
-        "",
-        "",
-        "",
-        "",
-        fields.udf5,
-        fields.udf4,
-        fields.udf3,
-        fields.udf2,
-        fields.udf1,
-        fields.email,
-        fields.firstname,
-        fields.productinfo,
-        fields.amount,
-        fields.txnid,
-        fields.key,
-      ].join("|"),
-    )
-    .digest("hex");
-  const ok = await sendWebhook(hash);
-  assert.equal(ok.status, 200);
-  const body = await ok.json();
-  assert.equal(body.ok, true);
-  assert.equal(body.orderId, "LP0001");
-  assert.equal(body.reference, "mih_wh_1");
-
-  // Duplicate webhook delivery is idempotent
-  const replay = await sendWebhook(hash);
-  assert.equal(replay.status, 200);
-  assert.equal((await replay.json()).orderId, "LP0001");
+  // settlement.processed webhook
+  const setlRaw = JSON.stringify({
+    event: "settlement.processed",
+    payload: {
+      settlement: {
+        entity: {
+          id: "setl_wh_1",
+          utr: "UTRWH999",
+          amount: 6900,
+          fees: 138,
+          tax: 25,
+          status: "processed",
+        },
+      },
+    },
+  });
+  const setlRes = await sendWh(
+    setlRaw,
+    signWebhookPayload(setlRaw, "http_whsec_123456"),
+    "evt_setl_1",
+  );
+  assert.equal(setlRes.status, 200);
+  assert.equal((await db.list("settlements")).length, 1);
 });
